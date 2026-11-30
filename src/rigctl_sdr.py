@@ -749,11 +749,30 @@ class RigctlSDR:
         """
         if self._span_asked is not None:
             return
+        # FIX (2026-12-01): A RATE CHANGE BY A FACTOR OF TWO kept the old list
+        # (Mark: the Airspy Mini went from 6 to 3 MS/s in Brown and nothing
+        # was printed). The new full span, 3 MHz, was already among the 6 MS/s
+        # widths, so the not-among-the-choices check let it pass. When the SDR lists its
+        # spans, any span change the app did not ask for reads \dump_caps
+        # again, and a different list is a new rate. A decimation changed in
+        # the SDR gives the same list, and nothing is said.
+        if self._span_list and span != self.bandwidth:
+            spans = _spectrum_spans(self._client.query("+\\dump_caps", lines=20))
+            if spans and spans == self._span_list:
+                return
+            if spans:
+                self._span_min = self._span_max = None
+                self._span_list = spans
+                self._say_new_rate()
+                return
         choices = self.bandwidth_choices()
         if not choices or span in choices:
             return
         self._span_min = self._span_max = None
         self._span_list = _spectrum_spans(self._client.query("+\\dump_caps", lines=20))
+        self._say_new_rate()
+
+    def _say_new_rate(self):
         if self._span_list:
             print("[sdr] the SDR's rate changed; spans from \\dump_caps: "
                   + ", ".join(f"{s / 1000:g} kHz" if s < 1_000_000

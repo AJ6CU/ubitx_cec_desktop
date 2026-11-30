@@ -181,6 +181,30 @@ def _():
     poll(sdr, 1)
     assert sdr._span_max is None and 6_000_000 in sdr.bandwidth_choices(), (sdr._span_max, sdr.bandwidth_choices())
 
+# FIX (2026-12-01): a rate change by a factor of two (Mark: the Airspy Mini,
+# 6 to 3 MS/s in Brown). The new full span was among the old widths.
+
+@case("a new rate half the old: the listed spans read again")
+def _():
+    sdr, _ = make(lists=True)
+    sdr._client.rate, sdr._client.decim = 6_000_000, 1
+    poll(sdr, 1)
+    sdr._client.rate, sdr._client.decim = 3_000_000, 1
+    poll(sdr, 1)
+    assert sdr.bandwidth == 3_000_000, sdr.bandwidth
+    assert sdr.bandwidth_choices() == [93_750, 187_500, 375_000, 750_000, 1_500_000, 3_000_000], sdr.bandwidth_choices()
+
+@case("a decimation changed in the SDR: the same list, nothing said")
+def _():
+    sdr, _ = make(lists=True)
+    before = list(sdr._span_list)
+    sdr._client.decim = 8
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        sdr._poll()
+    assert sdr.bandwidth == RATE // 8 and sdr._span_list == before, (sdr.bandwidth, sdr._span_list)
+    assert "rate changed" not in buf.getvalue(), buf.getvalue()
+
 @case("a width still on its way is not taken for a new rate")
 def _():
     sdr, _ = make(lists=True)
