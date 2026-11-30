@@ -2925,7 +2925,10 @@ class UbitxCecDesktop(sCTk):
             width_row, from_=0, to=1, number_of_steps=1, width=110,
             command=self._bandwidth_moved)
         self.bandwidth_slider.pack(side="left")
-        self.bandwidth_label = sCTkLabelPrimary(width_row, text=" ", width=64)
+        # FIX (2026-11-29): 64 clipped a pixel off "600 kHz" (Mark) -- the
+        # widest the slider shows: three digits and "kHz". 74 leaves room for
+        # it whatever the font's hinting.
+        self.bandwidth_label = sCTkLabelPrimary(width_row, text=" ", width=74)
         self.bandwidth_label.pack(side="left", padx=(6, 0))
         # What the slider was last set to show: (choices, width, live).
         self._bandwidth_shown = None
@@ -5672,10 +5675,31 @@ class UbitxCecDesktop(sCTk):
                              state="disabled" if locked else "normal")
             nearest = min(range(len(choices)), key=lambda i: abs(choices[i] - (width or 0)))
             slider.set(nearest)
+            self._fit_bandwidth_label(choices)
             self.bandwidth_label.configure(text=self._width_text(width or choices[nearest]))
         else:
             slider.configure(state="disabled")
             self.bandwidth_label.configure(text=" ")
+
+    def _fit_bandwidth_label(self, choices):
+        """
+        FIX (2026-11-29): the width label made wide enough for the widest
+        width the slider can show -- "600 kHz" lost a pixel at 64 (Mark), and
+        an SDR whose rate isn't 2.4 MHz shows longer ones ("1.024 MHz").
+        Measured in the label's own font, so it holds at any scaling; set
+        once per list of choices, so the row doesn't shift as the slider
+        moves. Never narrower than the 74 it is built with.
+        """
+        try:
+            font = self.bandwidth_label.cget("font")
+            measure = font.measure if hasattr(font, "measure") else tkfont.Font(font=font).measure
+            scaling = self.bandwidth_label._get_widget_scaling()
+            widest = max(measure(self._width_text(hz)) for hz in choices)
+            need = max(74, int(widest / scaling + 0.999) + 8)
+        except Exception:
+            return
+        if need != self.bandwidth_label.cget("width"):
+            self.bandwidth_label.configure(width=need)
 
     def _filter_reset(self):
         """Back to the configured default width for the current mode."""
