@@ -734,6 +734,30 @@ class RigctlSDR:
                                        self.profile.settle_seconds))
         return True
 
+    def _new_rate_check(self, span):
+        """
+        FIX (2026-11-29): A SPAN NOT AMONG THE CHOICES means the SDR's sample
+        rate changed while connected (Mark: Brown's RSPdx moved from 2 to
+        6 MS/s, and the slider kept the 2 MS/s widths until a restart). The
+        spans are read again from \\dump_caps, and the widest and narrowest
+        learned for the old rate are forgotten. Not while a width asked for
+        is still on its way -- the SDR's answer to it is _take_span's to judge.
+        """
+        if self._span_asked is not None:
+            return
+        choices = self.bandwidth_choices()
+        if not choices or span in choices:
+            return
+        self._span_min = self._span_max = None
+        self._span_list = _spectrum_spans(self._client.query("+\\dump_caps", lines=20))
+        if self._span_list:
+            print("[sdr] the SDR's rate changed; spans from \\dump_caps: "
+                  + ", ".join(f"{s / 1000:g} kHz" if s < 1_000_000
+                              else f"{s / 1e6:g} MHz" for s in self._span_list))
+        else:
+            print("[sdr] the SDR's rate changed; the span slider steps by "
+                  "powers of two from its new span")
+
     def _take_span(self, span):
         """
         A span read in the poll and believed. If it is not what was asked
@@ -1299,6 +1323,7 @@ class RigctlSDR:
                 span = _number(reply.values[0]) if reply.ok and reply.values else None
                 if (span is not None and span > 0
                         and not self._stale("bandwidth", int(span))):
+                    self._new_rate_check(int(span))
                     self._take_span(int(span))
 
             # FIX (2026-11-10): SPLIT TURNED ON OR OFF IN THE SDR is reported

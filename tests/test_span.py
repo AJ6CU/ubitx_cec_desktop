@@ -20,9 +20,10 @@ rigctl_sdr.SPAN_SETTLE_SECONDS = 0.15
 RATE, MAX_DECIM, APPLY_DELAY = 1_536_000, 32, 0.05
 
 class FakeBrown:
-    def __init__(self, span=True):
+    def __init__(self, span=True, lists=False):
         self.has_span, self.decim, self.pending, self.sent = span, 2, None, []
         self.f = 7_030_000
+        self.rate, self.lists = RATE, lists      # FIX (2026-11-29): a rate that can change
     def connect(self, h, p): return True
     def close(self): pass
     connected = True
@@ -34,13 +35,18 @@ class FakeBrown:
         if c == "f": return Reply(True, [str(self.f)])
         if c == "m": return Reply(True, ["USB", "2700"])
         if c == "l SPECTRUM_SPAN":
-            return Reply(True, [str(RATE // self.decim)]) if self.has_span else Reply(False, code=-11)
+            return Reply(True, [str(self.rate // self.decim)]) if self.has_span else Reply(False, code=-11)
+        if c == "+\\dump_caps":
+            if not self.lists:
+                return Reply(True, ["Model name: fake"])
+            spans = " ".join(str(self.rate // 2 ** k) for k in range(5, -1, -1))
+            return Reply(True, ["Model name: fake", f"Spectrum spans: {spans}"])
         return Reply(False, code=-11)
     def command(self, c):
         self.sent.append(c); parts = c.split()
         if parts[:2] == ["L", "SPECTRUM_SPAN"]:
             if not self.has_span: return Reply(False, code=-11)
-            ratio = RATE / max(1, int(parts[2]))
+            ratio = self.rate / max(1, int(parts[2]))
             d = 2 ** max(0, round(math.log2(ratio))) if ratio > 1 else 1
             self.pending = (min(MAX_DECIM, d), time.monotonic() + APPLY_DELAY)
             return Reply(True)
@@ -51,14 +57,15 @@ class Root:
     def after(self, ms, fn): return 1
     def after_cancel(self, i): pass
 
-def make(span=True, key="sdroxide"):
+def make(span=True, key="sdroxide", lists=False):
     prof = sdr_programs.profile_for(key)
     prof = types.SimpleNamespace(**{**vars(prof), "settle_seconds": 0, "known_missing": set()})
     sdr = rigctl_sdr.RigctlSDR(Root(), prof)
-    sdr._client = FakeBrown(span)
+    sdr._client = FakeBrown(span, lists)
     seen = []
     sdr.on_bandwidth = seen.append
-    sdr.discover()
+    with contextlib.redirect_stdout(io.StringIO()):
+        sdr.discover()
     return sdr, seen
 
 def poll(sdr, n=1, wait=0.0):
@@ -153,6 +160,34 @@ def _():
     sdr._span_max = 1_536_000
     sdr.disconnect()
     assert sdr.bandwidth is None and sdr._span_max is None
+
+# FIX (2026-11-29): the SDR's sample rate changed while connected (Mark: an
+# RSPdx moved from 2 to 6 MS/s in Brown; the slider kept the old widths).
+
+@case("a new rate in the SDR: the listed spans read again")
+def _():
+    sdr, seen = make(lists=True)
+    assert sdr._span_list and max(sdr._span_list) == RATE, sdr._span_list
+    sdr._client.rate, sdr._client.decim = 6_000_000, 1
+    poll(sdr, 1)
+    assert sdr.bandwidth == 6_000_000, sdr.bandwidth
+    assert sdr.bandwidth_choices() == [187_500, 375_000, 750_000, 1_500_000, 3_000_000, 6_000_000], sdr.bandwidth_choices()
+
+@case("a new rate without a list: the old limits forgotten, the choices from the new span")
+def _():
+    sdr, _ = make()
+    sdr._span_max = RATE                        # learned at the old rate
+    sdr._client.rate, sdr._client.decim = 6_000_000, 1
+    poll(sdr, 1)
+    assert sdr._span_max is None and 6_000_000 in sdr.bandwidth_choices(), (sdr._span_max, sdr.bandwidth_choices())
+
+@case("a width still on its way is not taken for a new rate")
+def _():
+    sdr, _ = make(lists=True)
+    before = list(sdr._span_list)
+    sdr.set_bandwidth(384_000)
+    poll(sdr, 6, 0.05)
+    assert sdr.bandwidth == 384_000 and sdr._span_list == before, (sdr.bandwidth, sdr._span_list)
 
 print("\n".join(out))
 print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")

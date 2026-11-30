@@ -5685,18 +5685,25 @@ class UbitxCecDesktop(sCTk):
         """
         FIX (2026-11-29): the width label made wide enough for the widest
         width the slider can show -- "600 kHz" lost a pixel at 64 (Mark), and
-        an SDR whose rate isn't 2.4 MHz shows longer ones ("1.024 MHz").
-        Measured in the label's own font, so it holds at any scaling; set
-        once per list of choices, so the row doesn't shift as the slider
+        an SDR at another rate shows longer ones ("93.75 kHz" from an RSPdx
+        at 6 MS/s). Measured in the font the label actually draws with (its
+        inner tk label's, as _decode_tail does), so it holds at any scaling;
+        set once per list of choices, so the row doesn't shift as the slider
         moves. Never narrower than the 74 it is built with.
+
+        FIX (2026-11-29, 2): the first version measured the CTkFont, which
+        did not widen the label for "93.75 kHz" (Mark's RSPdx); a failure
+        here is now said once instead of passing silently.
         """
         try:
-            font = self.bandwidth_label.cget("font")
-            measure = font.measure if hasattr(font, "measure") else tkfont.Font(font=font).measure
-            scaling = self.bandwidth_label._get_widget_scaling()
-            widest = max(measure(self._width_text(hz)) for hz in choices)
-            need = max(74, int(widest / scaling + 0.999) + 8)
-        except Exception:
+            font = tkfont.Font(font=self.bandwidth_label._label.cget("font"))
+            scaling = self.bandwidth_label._get_widget_scaling() or 1.0
+            widest = max(font.measure(self._width_text(hz)) for hz in choices)
+            need = max(74, int(widest / scaling + 0.999) + 16)
+        except Exception as e:
+            if not getattr(self, "_fit_label_failed", False):
+                self._fit_label_failed = True
+                print(f"[ui] span label not fitted: {type(e).__name__}: {e}")
             return
         if need != self.bandwidth_label.cget("width"):
             self.bandwidth_label.configure(width=need)
