@@ -1160,10 +1160,21 @@ class RigctlSDR:
             if self.set_dsp("notch", False):
                 self._call(self.on_dsp, "notch", quiet=True)
 
+    # FIX (2026-11-29): how long a level just set is given to read back --
+    # an SDRplay RSP's gain took longer than one poll to apply, and the old
+    # value read in between moved the knob back (Mark's RSPdx, in SDRoxide
+    # and Brown). A read-back of what was set ends it at once, so an SDR
+    # that applies at once (an RTL dongle) feels no different. Whatever the
+    # profile's settle time.
+    LEVEL_SETTLE_SECONDS = 1.5
+
     def _set(self, name, value):
         """Records a value just set, for the settle window -- where there is one."""
-        if self.profile.settle_seconds > 0:
-            self._settling[name] = (value, time.monotonic() + self.profile.settle_seconds)
+        settle = self.profile.settle_seconds
+        if name in ("rf_gain", "volume", "squelch"):        # FIX (2026-11-29)
+            settle = max(settle, self.LEVEL_SETTLE_SECONDS)
+        if settle > 0:
+            self._settling[name] = (value, time.monotonic() + settle)
 
     def _stale(self, name, read):
         """
