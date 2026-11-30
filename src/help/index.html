@@ -570,7 +570,8 @@ bash uBITX-CEC-Desktop-<i>version</i>/install.sh</code></pre></li>
 <p><b>The dongle.</b> For convenience, each program's section walks through the setup with an <b>RTL-SDR Blog V3</b>, including the dongle's own settings. If you have a different dongle, change those settings to suit it, using the program's own guide where needed. <!-- FIX (2026-11-21): untested devices (Mark) --><!-- FIX (2026-11-30): the RSPdx tested (Mark) --><!-- FIX (2026-11-30): the Airspy Mini tested (Mark) -->uBITX CEC Desktop has been tested with RTL-SDR dongles, an SDRplay RSPdx and an Airspy Mini. Other SDRs should work, as uBITX CEC Desktop reads the span and frequency from the SDR program, but they haven't been tested yet.</p>
 <div class="note"><b>An Airspy Mini with a SpyVerter.</b> The Mini starts at 24 MHz, so for HF it needs an upconverter such as the SpyVerter, which moves HF up by 120 MHz.
 <ul>
-  <li><b>Power the SpyVerter</b> by turning on the Airspy's bias tee (<span class="ui">Bias T</span> in SDRangel).</li>
+  <!-- FIX (2026-11-30): how to power it is the maker's to say -- versions differ (Mark) -->
+  <li><b>Power the SpyVerter</b> as its manufacturer's instructions say for your version.</li>
   <li><b>Tell the SDR program about the converter,</b> so its dial reads the HF frequency: in SDRoxide Brown, the +120 MHz converter preset; in SDRangel, the transverter (the <span class="ui">X</span> button by the Airspy's frequency; right-click it, set the delta to −120 MHz, then click it so it's lit). Without it, the SDR program tunes the Mini to its 24 MHz lower limit and you hear nothing.</li>
   <li><b>RF gain moves one of the Airspy's steps a click:</b> the LNA (0 to 14 dB) in SDRangel, whose mixer and VGA stay SDRangel's; Brown's <span class="ui">Gain</span> (0 to 21) in SDRoxide Brown.</li>
 </ul>
