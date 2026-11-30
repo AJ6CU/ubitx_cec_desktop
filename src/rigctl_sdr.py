@@ -505,7 +505,9 @@ class RigctlSDR:
                 # the trace never showed it (Mark could not see it was asked).
                 if self._span_list:
                     print("[sdr] spans from \\dump_caps: "
-                          + ", ".join(f"{s // 1000:g} kHz" if s < 1_000_000
+                          # FIX (2026-11-29): s / 1000, not s // 1000 -- an
+                          # RSP at 2 MS/s offers 62500 Hz, logged as "62 kHz"
+                          + ", ".join(f"{s / 1000:g} kHz" if s < 1_000_000
                                       else f"{s / 1e6:g} MHz" for s in self._span_list))
                 else:
                     print("[sdr] no spans listed in \\dump_caps -- the span slider "
