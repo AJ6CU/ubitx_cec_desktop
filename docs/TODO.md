@@ -1053,8 +1053,12 @@ Python installed through the install manager:
    up that association; check the install manager does too. If not, step 3
    needs another sentence (for example, right-click > Open with > Python).
 
-**Test with an SDR other than an RTL-SDR (Mark, 2026-11-21).** *Open, for
-1.1.* Nothing in uBITX CEC Desktop assumes 2.4 MS/s: the span is read from
+**Test with an SDR other than an RTL-SDR (Mark, 2026-11-21).** *SDRplay
+RSPdx done 2026-11-30 (Mac, Brown and SDRoxide 1.7.4): span at 2/4/6/10 MS/s,
+rate changes picked up, RF gain = LNA state (Brown needed its #797 for the
+read-back; the knob steps by the LNA's own steps). See the help's SDRplay
+note. Still open, for 1.1: an Airspy HF+ (item 2) and the load at 10 MS/s on
+a Pi (item 3).* Nothing in uBITX CEC Desktop assumes 2.4 MS/s: the span is read from
 the SDR (SPECTRUM_SPAN, its \dump_caps list, or SDRangel's device
 "bandwidth"; the slider's 48 kHz–20 MHz are only bounds), and the frequency
 is the SDR program's. But only RTL dongles have been tried, and the help says
