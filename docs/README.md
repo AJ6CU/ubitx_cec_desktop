@@ -1,6 +1,6 @@
 ## uBITX CEC Desktop
 
-<img src="images/mainscreen-cw.png" alt="uBITX CEC Desktop, the Operate tab in CW" width="800">
+<img src="../src/help/images/hero.png" alt="uBITX CEC Desktop above SDRoxide Brown's spectrum and waterfall, working as one" width="800">
 
 A desktop interface for uBITX radios running KD8CEC firmware, with an SDR
 program alongside it showing the band as a waterfall. The rig and the SDR are
