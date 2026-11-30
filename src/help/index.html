@@ -596,13 +596,14 @@ bash uBITX-CEC-Desktop-<i>version</i>/install.sh</code></pre></li>
   <tr><td>Notch</td><td class="yes">✓</td><td class="yes">✓</td><td class="no">–</td><td class="no">–</td><td class="yes">✓</td></tr>
   <tr><td>CW peak filter (APF)</td><td class="yes">✓</td><td class="no">–</td><td class="no">–</td><td class="no">–</td><td class="yes">✓</td></tr>
   <tr><td>RF gain</td><td class="yes">✓</td><td class="yes">✓</td><td class="no">–</td><td class="no">–</td><td class="yes">✓</td></tr>
-  <tr><td>Span (the width of the spectrum)</td><td class="yes">✓</td><td class="no">–</td><td class="no">–</td><td class="no">–</td><td class="yes">✓</td></tr>
+  <tr><td>Span (the width of the spectrum)</td><td class="yes">✓</td><td class="yes">✓</td><td class="no">–</td><td class="no">–</td><td class="yes">✓</td></tr>
   <tr><td>Decoded CW text</td><td class="yes">✓</td><td class="yes">✓</td><td class="no">–</td><td class="no">–</td><td class="yes">✓</td></tr>
   <tr><td>RIT</td><td class="yes">✓</td><td class="yes">✓</td><td class="no">–</td><td class="no">–</td><td class="no">–</td></tr>
   <tr><td>VFO A/B and split</td><td class="yes">✓</td><td class="yes">✓</td><td class="no">–</td><td class="no">–</td><td class="no">–</td></tr>
 </table>
 <ul>
-  <li><b>SDRoxide:</b> the CW peak filter and the span are only available on SDRoxide Brown for now. SDRoxide may add them later.</li>
+  <!-- FIX (2026-11-29): SDRoxide 1.7.4 has the span (#888) -->
+  <li><b>SDRoxide:</b> the span needs SDRoxide 1.7.4 or later. The CW peak filter is only available on SDRoxide Brown for now. SDRoxide may add it later.</li>
   <li><b>SDRangel:</b> with the <b>WDSP receiver</b> as the first channel. Its S-meter needs a <b>Channel Power</b> channel, and decoded CW its <b>Morse Decoder</b> feature. SDRangel uses its own RIT for CW, so uBITX CEC Desktop's RIT isn't offered.</li>
   <li><b>SDR++</b> gives frequency, mode and filter only, so the S-meter stays empty. Volume and mute work through the computer's own volume.</li>
   <!-- FIX (2026-11-19): the computer's volume fallback (system_audio.py) -->
@@ -625,7 +626,7 @@ bash uBITX-CEC-Desktop-<i>version</i>/install.sh</code></pre></li>
 
 <!-- ---------------------------------------------------------------- -->
 <h4 class="program" id="sdr-brown">SDRoxide Brown (recommended)</h4>
-<p>A free fork of SDRoxide, tuned for CB and listening but carrying every ham feature of SDRoxide. It gives uBITX CEC Desktop the most to control: everything SDRoxide does, plus the span and the CW peak filter (APF). It runs on Windows, macOS and Linux (a Raspberry Pi too), and its neural CW decoder sends its copy to uBITX CEC Desktop's CW strip. It is currently moving faster in its evolution than the upstream SDRoxide and so most new features seem to be appearing here first.</p>
+<p>A free fork of SDRoxide, tuned for CB and listening but carrying every ham feature of SDRoxide. It gives uBITX CEC Desktop the most to control: everything SDRoxide does, plus the CW peak filter (APF). It runs on Windows, macOS and Linux (a Raspberry Pi too), and its neural CW decoder sends its copy to uBITX CEC Desktop's CW strip. It is currently moving faster in its evolution than the upstream SDRoxide and so most new features seem to be appearing here first.</p>
     <p>The downsides: new builds come often, so things can change between versions; its manual is long; and its CB and listening focus shows in the menus and quick-start guides. Update it if your copy is older than 19 November 2026: older builds install on a Mac under the same name as SDRoxide (see the note under SDRoxide).</p>
 
 <h5>Resources</h5>
@@ -692,18 +693,20 @@ bash uBITX-CEC-Desktop-<i>version</i>/install.sh</code></pre></li>
   </li>
 </ul>
 <!-- FIX (2026-11-19): undock the panadapter -- one step (Mark) -->
-<p><b>The window.</b> Brown can separate its main window into multple windows through "undocking". The simplest way to only get a waterfall to put under uBITX CEC Desktop is to undock the <b>Panadapter</b>, the spectrum and waterfall. In <span class="ui">Settings → Detachable</span>, under <i>Detachable windows</i>, set <b>Panadapter</b> to <b>Undocked — its own window</b>. Or use the <b>🪟 WINDOWS</b> chip at the right of the radio-tab strip, and set <b>SP1 — the spectrum</b> to <b>IN ITS OWN WINDOW</b>.</p>
+<!-- FIX (2026-11-29): Brown's #748 -- a checkbox per module, and Behind / In front levels -->
+<p><b>The window.</b> Brown can separate its main window into multiple windows through "undocking". The simplest way to get just a waterfall to put under uBITX CEC Desktop is to undock the <b>Panadapter</b>, the spectrum and waterfall. In <span class="ui">Settings → Detachable</span>, under <i>Detachable windows</i>, tick <b>Panadapter</b>. If Brown has two or more radios set up, the <b>🪟 WINDOWS</b> chip at the right of the radio-tab strip does the same: set <b>SP1 — the spectrum</b> to <b>IN ITS OWN WINDOW</b>. With one radio, that strip and its chip aren't shown.</p>
 <ul>
   <li><b>What you get:</b> a window that is just the spectrum and waterfall. Size it to sit under uBITX CEC Desktop.</li>
-  <li><b>The main window</b> keeps Brown's controls and decoders. You can minimize it, put it on another screen or just move it out of the way: the waterfall keeps running without it in view. When Brown starts, its main window comes up in front of the undocked one, so minimize or move it back each time.</li>
+  <li><b>Keep the waterfall in view:</b> once Panadapter is ticked, two chips appear beside it. Press <b>In front</b>, so the waterfall stays above other programs. Under the list, set <b>Main window</b> to <b>Behind</b>, so Brown's main window stays behind everything, including when Brown starts. The Panadapter and the Main window each have three settings: <b>Behind</b>, <b>In front</b>, or neither chip pressed, an ordinary window like any other. Click a pressed chip again to clear it.</li>
+  <li><b>The main window</b> keeps Brown's controls and decoders, and keeps running out of sight. Brown's main window can't be made as short as uBITX CEC Desktop, so part of it always shows: click there, then <span class="ui">SYS</span> → Settings, to change anything.</li>
   <li><b>The other way round:</b> undock the <b>Controls</b> (the top strip of frequency, S-meter and receiver controls) and the <b>Operating panel</b> instead. The main window then becomes the spectrum and the decoders.</li>
-  <li><b>Getting a part back:</b> closing an undocked window docks it again, and <b>DOCK ALL WINDOWS</b> brings everything back.</li>
-  <li><b>Next time:</b> Brown remembers the arrangement.</li>
+  <li><b>Getting a part back:</b> untick it, or close its window. Closing docks it again, into the main window, wherever that is.</li>
+  <li><b>Next time:</b> Brown remembers the arrangement and the levels.</li>
 </ul>
 <figure class="missing">
-  <img src="images/brown-undock.png" alt="Brown, Settings, Detachable: Panadapter set to Undocked, its own window" onerror="this.parentNode.classList.add('missing')" onload="this.parentNode.classList.remove('missing')">
-  <div class="ph">Screenshot to come: Brown, Settings, Detachable: Panadapter set to Undocked, its own window.</div>
-  <figcaption>Settings → Detachable, with the Panadapter undocked. The Operating panel, the Controls and the second spectrum stay docked.</figcaption>
+  <img src="images/brown-undock.png" alt="Brown, Settings, Detachable: Panadapter ticked and In front, Main window Behind" onerror="this.parentNode.classList.add('missing')" onload="this.parentNode.classList.remove('missing')">
+  <div class="ph">Screenshot to come: Brown, Settings, Detachable: Panadapter ticked and In front, Main window Behind.</div>
+  <figcaption>Settings → Detachable: <b>Panadapter</b> ticked and <b>In front</b>, and <b>Main window</b> set to <b>Behind</b>. <b>PUBLIC SDRS</b> is ticked by default; it only means Brown's list of public receivers opens in a window of its own when you use it. Leave it as it is.</figcaption>
 </figure>
 <!-- FIX (2026-11-20): Mark's layout screenshot moved here from Arranging the windows: it shows Brown -->
 <figure class="missing" id="brown-layout">
@@ -729,7 +732,7 @@ bash uBITX-CEC-Desktop-<i>version</i>/install.sh</code></pre></li>
 
 <!-- ---------------------------------------------------------------- -->
 <h4 class="program" id="sdr-sdroxide">SDRoxide</h4>
-<p>SDRoxide is the original software that Brown is built on: a free SDR program written in Rust, with panadapter, digital modes, skimmers and logbook in one, for Windows, macOS and Linux. It gives uBITX CEC Desktop nearly everything Brown does, but not (yet) the span and the CW peak filter. The official release schedule, approximately every 2 weeks, is similar to that of Brown, but there are no nightly builds. The downsides: it is beta and moving fast, and its authors advise against relying on it for critical operation yet; and like Brown, its manual is long. It needs version 1.7.3 or later.</p>
+<p>SDRoxide is the original software that Brown is built on: a free SDR program written in Rust, with panadapter, digital modes, skimmers and logbook in one, for Windows, macOS and Linux. It gives uBITX CEC Desktop nearly everything Brown does, but not (yet) the CW peak filter. The official release schedule, approximately every 2 weeks, is similar to that of Brown, but there are no nightly builds. The downsides: it is beta and moving fast, and its authors advise against relying on it for critical operation yet; and like Brown, its manual is long. It needs version 1.7.4 or later.</p>
 
 <h5>Resources</h5>
 <ul>

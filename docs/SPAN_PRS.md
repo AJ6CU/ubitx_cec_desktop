@@ -4,6 +4,14 @@
 day). PR 2 and PR 3 are next, each from its own fresh branch off
 `upstream/main`; they don't depend on each other.
 
+**Released (2026-11-29):** SDRoxide 1.7.4 carries #888 and #906. Tested by
+Mark on 1.7.4: `l SPECTRUM_SPAN` follows the decimation (÷8 reads 300000),
+`L SPECTRUM_SPAN` 2400000 and 600000 apply and read back exactly, and uBITX
+CEC Desktop's span slider works down to 75 kHz, learning the widest span on
+its first refusal (no `Spectrum spans:` line without PR 2). The help grid now
+has SDRoxide's Span ✓, minimum 1.7.4. PR 2 and PR 3 are next: rebuild on
+v1.7.4 and test before submitting.
+
 **On hold (Mark, 2026-11-21):** submit PR 2 and PR 3 after SDRoxide's next
 release (the first after 1.7.3, which will carry #888). Before submitting,
 check the patches still apply on the then upstream/main and run the tests.
