@@ -1218,7 +1218,7 @@ then restart the computer.</li>
 <!-- FIX (2026-11-30): the two AGCs, and the one-line note (Mark) -->
 <p><b>Two AGCs.</b> An SDR can have two automatic gain controls, and they're independent; both can be on at once:</p>
 <ul>
-  <li><b>The SDR's hardware AGC</b> (an Airspy's LNA AGC, an RTL-SDR's or an SDRplay RSP's AGC) sets the front-end gain, before the signal is digitized. While it's on, it owns the RF gain: the knob is grayed, with a one-line note under it, such as <span class="ui">LNA AGC ON</span>. Switch it off in the SDR program to set the gain from the knob again.</li>
+  <li><b>The SDR's hardware AGC</b> (an Airspy's LNA AGC, an RTL-SDR's or an SDRplay RSP's AGC) sets the front-end gain, before the signal is digitized. While it's on, it owns the RF gain: the knob is grayed, and in place of the gain it reads, for example, <span class="ui">LNA AGC ON</span>. Switch it off in the SDR program to set the gain from the knob again.</li>
   <li><b>The receiver's AGC</b> (the <span class="ui">AGC</span> button among the DSP functions) works after demodulation. It evens out the audio between loud and weak stations, and has no effect on the RF gain.</li>
 </ul>
 <p>On HF, the usual setup is the receiver's AGC on and the hardware AGC off, with the RF gain set by hand: as high as it goes before strong stations overload the SDR, which shows as false signals and a raised noise floor across the waterfall. A hardware AGC sees the whole span at once, so it moves the gain whenever a strong signal anywhere in the span comes and goes, and the noise floor and the station you're listening to shift with it.</p>
