@@ -286,6 +286,8 @@ class RigctlSDR:
         self.rf_gain = None
         self.rf_gain_auto = False    # rigctl cannot tell; the SDR's AGC is its own
         self.rf_gain_unit = "%"
+        # FIX (2026-11-29): an SDR's coarse gain steps -- see _learn_rf_step.
+        self._rf_ask = self._rf_states = None
 
         # Called with the new value when it changes in the SDR itself.
         self.on_frequency = None
@@ -544,6 +546,7 @@ class RigctlSDR:
             if read is not None and client.command(f"L RF {reply.values[0].strip()}").ok:
                 caps.add(RF_GAIN)
                 self.rf_gain = _percent(read)
+                self._rf_raw = float(read)          # FIX (2026-11-29)
 
         # A CW decoder whose text comes over UDP -- SDRoxide's "Decoded CW over
         # UDP", once released. Nothing to ask the program: its output is
@@ -603,6 +606,7 @@ class RigctlSDR:
         self.rit, self.rit_offset = False, 0
         self.bandwidth = None
         self._span_min = self._span_max = self._span_asked = None
+        self._rf_ask = self._rf_states = None    # FIX (2026-11-29)
         self.dsp_on = {}
         self.dsp_settings, self._levels_found = {}, set()
         self._hop = None
@@ -874,7 +878,59 @@ class RigctlSDR:
     def rf_gain_steps(self):
         # Every 2 %: about as many knob clicks end to end as an RTL dongle's
         # 29 steps over SDRangel. Any whole percentage can still be set.
-        return [float(pct) for pct in range(0, 101, 2)]
+        # FIX (2026-11-29): or the SDR's own steps, once learned -- see
+        # _learn_rf_step.
+        states = getattr(self, "_rf_states", None)
+        if not states:
+            return [float(pct) for pct in range(0, 101, 2)]
+        return sorted({float(round(k * 100 / states)) for k in range(states + 1)})
+
+    # FIX (2026-11-30): AN SDR WHOSE GAIN COMES IN COARSE STEPS. Brown and
+    # SDRoxide round the RF level to the stage's own steps -- an SDRplay RSP's
+    # LNA states, a sixth to a nineteenth of the range apart -- so a 2 % click
+    # was often rounded straight back and did nothing (Mark's RSPdx on 20 m:
+    # "sometimes two clicks"). Now a request that comes back unmoved is sent again
+    # twice as far, until the SDR moves; and the size of the step it moves
+    # by is learned, so later clicks go one real step at a time.
+    RF_RETRIES = 6
+    # A rounded-back answer is only possible within half a step: the
+    # coarsest ladder is an RSP1's on HF, a third of the range a step. A
+    # bigger move that reads back unmoved is the SDR still applying it, not
+    # rounding -- not asked again.
+    RF_ROUNDING_REACH = 20
+
+    def _learn_rf_step(self, read, raw=None):
+        """
+        A believed RF read-back, against what was last asked for. True if it
+        was rounded straight back and asked for again -- then it is not
+        reported, and the knob stays where the operator put it.
+        """
+        ask = getattr(self, "_rf_ask", None)
+        if ask is None:
+            return False
+        before, sent, tries = ask
+        if read == sent:
+            self._rf_ask = None
+            return False
+        if (read == before and sent != before and tries < self.RF_RETRIES
+                and abs(sent - before) <= self.RF_ROUNDING_REACH):
+            further = int(max(0, min(100, before + 2 * (sent - before))))
+            if further != sent and self._command(f"L RF {further / 100:.2f}"):
+                self._rf_ask = (before, further, tries + 1)
+                self.rf_gain = further
+                self._set("rf_gain", further)
+                return True
+        if read != before and tries > 0:
+            # It moved only once asked further: one of its steps. The levels
+            # are whole steps of the range, so the step names how many --
+            # from the raw 0..1 levels, as whole percentages blur it.
+            last = getattr(self, "_rf_raw", None)
+            moved = abs(raw - last) if raw is not None and last is not None else abs(read - before) / 100
+            if moved >= 0.03:
+                states = int(round(1 / moved))
+                self._rf_states = max(states, getattr(self, "_rf_states", None) or 0)
+        self._rf_ask = None
+        return False
 
     def snap_rf_gain(self, pct):
         return float(max(0, min(100, round(float(pct)))))
@@ -884,9 +940,13 @@ class RigctlSDR:
         if RF_GAIN not in self.capabilities:
             return False
         pct = int(self.snap_rf_gain(pct))
+        before = self.rf_gain
         if self._command(f"L RF {pct / 100:.2f}"):
             self.rf_gain = pct
             self._set("rf_gain", pct)
+            # FIX (2026-11-29): remembered, so a rounded-back answer can be
+            # told from a move -- see _learn_rf_step.
+            self._rf_ask = (before, pct, 0) if before is not None else None
             return True
         return False
 
@@ -1354,9 +1414,14 @@ class RigctlSDR:
                 if read is not None:
                     pct = _percent(read)
                     # _stale first: reading back what was set ends its window.
-                    if not self._stale("rf_gain", pct) and pct != self.rf_gain:
-                        self.rf_gain = pct
-                        self._call(self.on_rf_gain)
+                    if not self._stale("rf_gain", pct):
+                        # FIX (2026-11-29): rounded straight back and asked
+                        # again further -- not reported, so the knob stays.
+                        if not self._learn_rf_step(pct, float(read)):
+                            self._rf_raw = float(read)
+                            if pct != self.rf_gain:
+                                self.rf_gain = pct
+                                self._call(self.on_rf_gain)
             if MUTE in self.capabilities and not hopping:
                 reply = self._client.query("u MUTE")
                 state = reply.values[0].strip() if reply.ok and reply.values else None
