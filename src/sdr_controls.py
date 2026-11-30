@@ -198,13 +198,18 @@ def _function(entry, where, what):
 
 
 def _rf_gain(entry, where, what):
-    """A device's RF gain: its field, units per dB, AGC field and steps -- or None."""
+    """
+    A device's RF gain: its field, units per dB, AGC field and steps -- or
+    None. FIX (2026-11-30): and what its AGC is called, for the one-line
+    note under the knob while it is on ("LNA AGC ON"); "AGC" unless named.
+    """
     if (not isinstance(entry, dict) or not entry.get("field")
             or not entry.get("per_db") or not entry.get("steps")):
         _complain(where, what, "needs field, per_db and steps")
         return None
     return {"field": entry["field"], "per_db": entry["per_db"],
-            "auto": entry.get("auto"), "steps": tuple(sorted(entry["steps"]))}
+            "auto": entry.get("auto"), "steps": tuple(sorted(entry["steps"])),
+            "auto_label": entry.get("auto_label") or "AGC"}
 
 
 def _read(path, where):

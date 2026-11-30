@@ -567,7 +567,14 @@ bash uBITX-CEC-Desktop-<i>version</i>/install.sh</code></pre></li>
 <p>An SDR is optional. With one, the SDR program is the receiver: you hear the band through it and see its waterfall, while the uBITX does the transmitting. uBITX CEC Desktop keeps the SDR on the radio's frequency, mode, filter, RIT and, with SDRoxide Brown, VFO A/B and split. However, you can still use the software without a SDR. It will just be the standard controls of the Nextion with some extra usability features like dual VFO's display in Split and ability to Log QSO's.</p>
 
 <!-- FIX (2026-11-20): every program now walks through the dongle too (Mark) -->
-<p><b>The dongle.</b> For convenience, each program's section walks through the setup with an <b>RTL-SDR Blog V3</b>, including the dongle's own settings. If you have a different dongle, change those settings to suit it, using the program's own guide where needed. <!-- FIX (2026-11-21): untested devices (Mark) --><!-- FIX (2026-11-30): the RSPdx tested (Mark) -->uBITX CEC Desktop has been tested with RTL-SDR dongles and an SDRplay RSPdx. Other SDRs, such as an Airspy, should work, as uBITX CEC Desktop reads the span and frequency from the SDR program, but they haven't been tested yet.</p>
+<p><b>The dongle.</b> For convenience, each program's section walks through the setup with an <b>RTL-SDR Blog V3</b>, including the dongle's own settings. If you have a different dongle, change those settings to suit it, using the program's own guide where needed. <!-- FIX (2026-11-21): untested devices (Mark) --><!-- FIX (2026-11-30): the RSPdx tested (Mark) --><!-- FIX (2026-11-30): the Airspy Mini tested (Mark) -->uBITX CEC Desktop has been tested with RTL-SDR dongles, an SDRplay RSPdx and an Airspy Mini. Other SDRs should work, as uBITX CEC Desktop reads the span and frequency from the SDR program, but they haven't been tested yet.</p>
+<div class="note"><b>An Airspy Mini with a SpyVerter.</b> The Mini starts at 24 MHz, so for HF it needs an upconverter such as the SpyVerter, which moves HF up by 120 MHz.
+<ul>
+  <li><b>Power the SpyVerter</b> by turning on the Airspy's bias tee (<span class="ui">Bias T</span> in SDRangel).</li>
+  <li><b>Tell the SDR program about the converter,</b> so its dial reads the HF frequency: in SDRoxide Brown, the +120 MHz converter preset; in SDRangel, the transverter (the <span class="ui">X</span> button by the Airspy's frequency; right-click it, set the delta to −120 MHz, then click it so it's lit). Without it, the SDR program tunes the Mini to its 24 MHz lower limit and you hear nothing.</li>
+  <li><b>RF gain moves one of the Airspy's steps a click:</b> the LNA (0 to 14 dB) in SDRangel, whose mixer and VGA stay SDRangel's; Brown's <span class="ui">Gain</span> (0 to 21) in SDRoxide Brown.</li>
+</ul>
+</div>
 <div class="note"><b>An SDRplay RSP.</b>
 <ul>
   <li><b>Install SDRplay's API first</b> (version 3.15, from sdrplay.com/api). The SDR programs talk to the radio through it. SDRplay's own SDRconnect program doesn't install it.</li>
@@ -1204,6 +1211,13 @@ then restart the computer.</li>
 
 <h3>RF gain and volume</h3>
 <p><span class="ui">RF gain</span> is the SDR's front-end gain. <span class="ui">Volume</span> is the SDR's audio; double-click it to mute and unmute. Listening through the radio, volume is the radio's own knob, so this one is grayed.</p>
+<!-- FIX (2026-11-30): the two AGCs, and the one-line note (Mark) -->
+<p><b>Two AGCs.</b> An SDR can have two automatic gain controls, and they're independent; both can be on at once:</p>
+<ul>
+  <li><b>The SDR's hardware AGC</b> (an Airspy's LNA AGC, an RTL-SDR's or an SDRplay RSP's AGC) sets the front-end gain, before the signal is digitized. While it's on, it owns the RF gain: the knob is grayed, with a one-line note under it, such as <span class="ui">LNA AGC ON</span>. Switch it off in the SDR program to set the gain from the knob again.</li>
+  <li><b>The receiver's AGC</b> (the <span class="ui">AGC</span> button among the DSP functions) works after demodulation. It evens out the audio between loud and weak stations, and has no effect on the RF gain.</li>
+</ul>
+<p>On HF, the usual setup is the receiver's AGC on and the hardware AGC off, with the RF gain set by hand: as high as it goes before strong stations overload the SDR, which shows as false signals and a raised noise floor across the waterfall. A hardware AGC sees the whole span at once, so it moves the gain whenever a strong signal anywhere in the span comes and goes, and the noise floor and the station you're listening to shift with it.</p>
 
 <h3>VFOs and split</h3>
 <table>

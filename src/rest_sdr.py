@@ -1416,6 +1416,11 @@ class RestSDR:
         steps = self._rf_spec["steps"]
         return steps[0] / self._rf_spec["per_db"], steps[-1] / self._rf_spec["per_db"]
 
+    @property
+    def rf_gain_auto_label(self):
+        """FIX (2026-11-30): what the device's AGC is called -- "LNA AGC"."""
+        return (self._rf_spec or {}).get("auto_label") or "AGC"
+
     def rf_gain_steps(self):
         """The device's gain steps, in dB, lowest first."""
         if not self._rf_spec:

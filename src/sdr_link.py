@@ -1594,8 +1594,11 @@ class SDR_Link:
         if not self.has_rf_gain:
             return (f"not available with {self.profile.name}" if self.connected
                     else "needs a connected SDR")
+        # FIX (2026-11-30): ONE LINE (Mark: the sentence wrapped and grew the
+        # panel by several lines). Why, and where to switch it off, is in the
+        # manual's "RF gain and volume".
         if self.rf_gain_auto:
-            return f"set by the hardware's AGC -- switch it off in {self.profile.name}"
+            return f"{getattr(self.controller, 'rf_gain_auto_label', 'AGC')} ON"
         return None
 
     def rf_gain_toward(self, shown, value):
