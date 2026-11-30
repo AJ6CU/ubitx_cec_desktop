@@ -166,7 +166,20 @@ def _():
     sdr, _ = make(states=21, level=6 / 21)
     assert sdr._rf_denominator() is None, sdr._rf_denominator()
     sdr._rf_seen.add(round(5 / 21, 6))
+    sdr._rf_off = 0.30 - 6 / 21              # Mark's L RF 0.3, rounded to 6/21
     assert sdr._rf_denominator() == 21, sdr._rf_denominator()
+
+@case("an RSPdx's 18ths seen only as 9ths are not taken for 9 steps")
+def _():
+    sdr, _ = make(states=18, level=16 / 18)
+    sdr._rf_seen.add(round(4 / 18, 6))      # 4/18 and 16/18: 9ths fit too
+    click(sdr)
+    poll(sdr, 8)
+    assert sdr._rf_states != 9, sdr._rf_states
+    assert abs(sdr._client.level - 15 / 18) < 1e-9, (sdr._client.level * 18, sdr._client.sent)
+    click(sdr)
+    poll(sdr, 4)
+    assert sdr._rf_states == 18 and abs(sdr._client.level - 14 / 18) < 1e-9, (sdr._rf_states, sdr._client.level * 18)
 
 print("\n".join(out))
 print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")

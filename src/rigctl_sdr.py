@@ -289,6 +289,7 @@ class RigctlSDR:
         # FIX (2026-11-29): an SDR's coarse gain steps -- see _learn_rf_step.
         self._rf_ask = self._rf_states = None
         self._rf_seen = set()        # FIX (2026-11-30): raw levels read -- see _rf_denominator
+        self._rf_off = 0.0           # FIX (2026-11-30): the farthest a request was rounded
 
         # Called with the new value when it changes in the SDR itself.
         self.on_frequency = None
@@ -610,6 +611,7 @@ class RigctlSDR:
         self._span_min = self._span_max = self._span_asked = None
         self._rf_ask = self._rf_states = None    # FIX (2026-11-29)
         self._rf_seen = set()                     # FIX (2026-11-30)
+        self._rf_off = 0.0
         self.dsp_on = {}
         self.dsp_settings, self._levels_found = {}, set()
         self._hop = None
@@ -933,13 +935,20 @@ class RigctlSDR:
     # than that, 2 % clicks already cross a step.
     RF_MOST_STATES = 40
 
+    #
+    # FIX (2026-11-30): BUT THE LEVELS SEEN MAY ALL BE EVEN STEPS. An RSPdx
+    # has 19 LNA states, levels in 18ths; 4/18 and 16/18 (both read from
+    # Brown) fit 9ths too, and 9 steps would skip every other LNA state. Any
+    # count is also fitted by its multiples, so it is taken only once a
+    # request is seen rounded further than twice as many steps could round
+    # it -- more than a quarter of one of its steps.
     def _rf_denominator(self):
         seen = [v for v in getattr(self, "_rf_seen", ()) if 1e-6 < v < 1 - 1e-6]
         if len(seen) < 2:
             return None
         for n in range(2, self.RF_MOST_STATES + 1):
             if all(abs(v * n - round(v * n)) < 3e-5 for v in seen):
-                return n
+                return n if getattr(self, "_rf_off", 0.0) > 1 / (4 * n) + 1e-4 else None
         return None
 
     def _learn_rf_step(self, read, raw=None):
@@ -962,6 +971,8 @@ class RigctlSDR:
         # FIX (2026-11-30): rounded -- the count of steps from the levels, and
         # a request rounded straight back goes one whole step at once.
         if abs(read - sent) <= self.RF_ROUNDING_REACH:
+            if raw is not None:
+                self._rf_off = max(getattr(self, "_rf_off", 0.0), abs(sent / 100 - raw))
             states = self._rf_denominator()
             if states:
                 self._rf_states = states
