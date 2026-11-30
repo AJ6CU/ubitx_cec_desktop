@@ -5642,7 +5642,14 @@ class UbitxCecDesktop(sCTk):
 
     @staticmethod
     def _width_text(hz):
-        return f"{hz / 1_000_000:g} MHz" if hz >= 1_000_000 else f"{hz / 1000:g} kHz"
+        """
+        FIX (2026-11-29): three significant figures at most -- "93.8 kHz",
+        "156 kHz", "1.54 MHz" -- as SDRoxide Brown shows its own BW figure.
+        In full, an RSPdx's widths ("93.75 kHz", "156.25 kHz") were clipped
+        at both ends by the column the slider sits in (Mark). The exact
+        widths are still what is sent, and the terminal lists them in full.
+        """
+        return f"{hz / 1_000_000:.3g} MHz" if hz >= 1_000_000 else f"{hz / 1000:.3g} kHz"
 
     def _bandwidth_moved(self, value):
         """The bandwidth slider moved: the width shown at once, sent when it settles."""
