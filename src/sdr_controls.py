@@ -203,13 +203,24 @@ def _rf_gain(entry, where, what):
     None. FIX (2026-11-30): and what its AGC is called, for the one-line
     note under the knob while it is on ("LNA AGC ON"); "AGC" unless named.
     """
+    # FIX (2026-11-30): or, for a gain in states whose dB depend on the band
+    # (an SDRplay RSP's LNA), a "table" of rows -- each a frequency it is
+    # "below" (the last without) and its "steps" -- and the "read_field" the
+    # state is read back from. See rest_sdr._rf_steps_raw.
+    table = entry.get("table") if isinstance(entry, dict) else None
     if (not isinstance(entry, dict) or not entry.get("field")
-            or not entry.get("per_db") or not entry.get("steps")):
-        _complain(where, what, "needs field, per_db and steps")
+            or not entry.get("per_db") or not (entry.get("steps") or table)):
+        _complain(where, what, "needs field, per_db and steps (or a table)")
+        return None
+    if table is not None and (not isinstance(table, list) or not entry.get("read_field")
+                              or not all(isinstance(r, dict) and r.get("steps") for r in table)):
+        _complain(where, what, "a table needs rows with steps, and a read_field")
         return None
     return {"field": entry["field"], "per_db": entry["per_db"],
-            "auto": entry.get("auto"), "steps": tuple(sorted(entry["steps"])),
-            "auto_label": entry.get("auto_label") or "AGC"}
+            "auto": entry.get("auto"),
+            "steps": tuple(sorted(entry.get("steps") or table[-1]["steps"])),
+            "auto_label": entry.get("auto_label") or "AGC",
+            "read_field": entry.get("read_field"), "table": table}
 
 
 def _read(path, where):

@@ -582,6 +582,9 @@ bash uBITX-CEC-Desktop-<i>version</i>/install.sh</code></pre></li>
   <li><b>6 MS/s works best.</b> All 6 MHz of the span is usable. At 2 and 4 MS/s the RSP's own filter passes only about 1.5 MHz, so the waterfall is narrower than the span uBITX CEC Desktop shows.</li>
   <li><b>RF gain sets the RSP's LNA state,</b> in the RSP's own steps, so each click of the knob moves one step. With the RSP's AGC on, the AGC makes up for it, and the knob changes little.</li>
   <li><b>In SDRoxide Brown,</b> the RF gain knob needs Brown's fix for reading the LNA back (Brown PR #797). In earlier versions the knob changes the gain, then jumps back to the old figure.</li>
+  <!-- FIX (2026-11-30): the RSPdx in SDRangel (Mark) -->
+  <li><b>In SDRangel on a Mac,</b> the RSP isn't listed until SDRangel can find SDRplay's library. In Terminal: <code>sudo ln -s /usr/local/lib/libsdrplay_api.so.3 /Applications/SDRangel.app/Contents/Frameworks/libsdrplay_api.so.3</code>, then restart SDRangel. Do it again after each SDRangel update.</li>
+  <li><b>In SDRangel,</b> the RF gain knob shows the LNA in dB, the same figures as SDRangel's own <span class="ui">RF</span> list, which change with the band. The figures are the RSPdx's; with another RSP model the gain is still set correctly, but the figure shown may differ from SDRangel's.</li>
 </ul>
 </div>
 

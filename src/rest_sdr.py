@@ -183,6 +183,10 @@ PASSBAND_FIXED_IN = (8, 1, 0)
 # by the dialogs' order, 0 Long and 3 Fast, NR2 1, AM 1 and FM 2 confirmed.
 # RTLSDR's gain is in tenths of a dB, in the R820T tuner's fixed steps, with
 # the dongle's own AGC in `agc`.
+# FIX (2026-11-30): SDRplayV3 (Mark's RSPdx): the LNA is set as dB in
+# `lnaGain` (write-only; reads 0) and read as the state in `lnaIndex`; the
+# table of each band's dB is the RSPdx's, from SDRangel's sdrplayv3input.cpp
+# (rspDxAttenuation). See _rf_steps_raw.
 # FIX (2026-11-30): Airspy (Mark's Mini, read from SDRangel's device
 # settings): `lnaGain` 0..14 in whole dB, its AGC in `lnaAGC` -- the LNA, the
 # first stage, as Brown's rigctl RF level drives. `mixerGain` and `vgaGain`
@@ -1409,11 +1413,31 @@ class RestSDR:
             self._lost()
             return None
 
+    # FIX (2026-11-30): A GAIN IN STATES, WHOSE dB DEPEND ON THE BAND -- an
+    # SDRplay RSP's LNA in SDRangel. lnaIndex, the state, is all SDRangel
+    # reads back, and a state the band does not have, set over REST, left the
+    # RSP deaf and SDRangel hung on Stop (Mark's RSPdx). So the gain is SET as
+    # dB in lnaGain, which SDRangel turns into a valid state for the RSP and
+    # band it has (-24 gave state 7 on 20 m), and READ as the state, shown as
+    # dB from the device's table for the band -- the same figures as
+    # SDRangel's own RF list. See "table" and "read_field" in sdr_controls.json.
+    def _rf_steps_raw(self):
+        """The gain steps in the field's units, lowest first, for this band."""
+        spec = self._rf_spec
+        table = spec.get("table")
+        if not table:
+            return spec["steps"]
+        freq = getattr(self, "_rf_freq", None) or 0
+        for row in table:
+            if row.get("below") is None or freq < row["below"]:
+                return tuple(sorted(row["steps"]))
+        return tuple(sorted(table[-1]["steps"]))
+
     def rf_gain_range(self):
         """(lowest, highest) RF gain in dB, or None without one."""
         if not self._rf_spec:
             return None
-        steps = self._rf_spec["steps"]
+        steps = self._rf_steps_raw()
         return steps[0] / self._rf_spec["per_db"], steps[-1] / self._rf_spec["per_db"]
 
     @property
@@ -1425,14 +1449,14 @@ class RestSDR:
         """The device's gain steps, in dB, lowest first."""
         if not self._rf_spec:
             return []
-        return [step / self._rf_spec["per_db"] for step in self._rf_spec["steps"]]
+        return [step / self._rf_spec["per_db"] for step in self._rf_steps_raw()]
 
     def snap_rf_gain(self, db):
         """The device's nearest gain step to `db`, in dB."""
         if not self._rf_spec:
             return None
         per_db = self._rf_spec["per_db"]
-        raw = min(self._rf_spec["steps"], key=lambda step: abs(step - float(db) * per_db))
+        raw = min(self._rf_steps_raw(), key=lambda step: abs(step - float(db) * per_db))
         return raw / per_db
 
     def set_rf_gain(self, db):
@@ -1456,6 +1480,13 @@ class RestSDR:
         gain = hardware.get(spec["field"])
         auto = hardware.get(spec["auto"]) if spec.get("auto") else None
         changed = False
+        # FIX (2026-11-30): a gain read back as a state -- see _rf_steps_raw.
+        if spec.get("read_field"):
+            if isinstance(hardware.get("centerFrequency"), (int, float)):
+                self._rf_freq = hardware["centerFrequency"]
+            state = hardware.get(spec["read_field"])
+            row = sorted(self._rf_steps_raw(), reverse=True)    # state 0 the most gain
+            gain = row[state] if isinstance(state, int) and 0 <= state < len(row) else None
         if isinstance(gain, (int, float)):
             db = gain / spec["per_db"]
             if db != self.rf_gain:
