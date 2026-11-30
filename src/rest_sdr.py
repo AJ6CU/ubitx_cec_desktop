@@ -271,6 +271,15 @@ def _db_to_volume(db):
     return 10.0 ** (float(db) / 10.0)
 
 
+# FIX (2026-11-30): THE VOLUME KNOB'S RANGE IS THE CHANNEL'S, and its bottom is
+# silence (Mark: the RSPdx in SDRangel's WDSP receiver was still heard with
+# the app's volume at 0). The profile's [-10, 40] dB is the SSB demodulator's
+# knob; the WDSP receiver's runs -20 to +20 dB (wdsprxgui.ui), so the app's
+# 0 was mid-way up it. And neither knob reaches silence -- -10 and -20 dB
+# are only quieter -- so the bottom of the range is sent as a volume of 0.
+CHANNEL_VOLUME_RANGE = {"WDSPRx": (-20.0, 20.0)}
+
+
 class ConnectionLost(Exception):
     """SDRangel refused the connection or closed it -- it has gone."""
 
@@ -1382,6 +1391,12 @@ class RestSDR:
         self.filter_width = high - low
         return sideband_changed, width_changed
 
+    @property
+    def volume_range(self):
+        """FIX (2026-11-30): the volume's range in dB, for this channel."""
+        return (CHANNEL_VOLUME_RANGE.get(self._channel_type)
+                or getattr(self.profile, "volume_range", None))
+
     def set_level(self, level, value):
         """
         Sets a level SDR_Link asks for by rigctl's name. Only "AF", the
@@ -1391,8 +1406,12 @@ class RestSDR:
         if level != "AF" or VOLUME not in self.capabilities:
             return False
         db = float(value)
+        # FIX (2026-11-30): the bottom of the range is silence -- see
+        # CHANNEL_VOLUME_RANGE.
+        bottom = self.volume_range[0] if self.volume_range else None
+        factor = 0.0 if bottom is not None and db <= bottom + 1e-6 else _db_to_volume(db)
         try:
-            ok = self._patch_channel({"volume": _db_to_volume(db)})
+            ok = self._patch_channel({"volume": factor})
         except ConnectionLost:
             self._lost()
             return False

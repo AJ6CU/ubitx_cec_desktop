@@ -1131,7 +1131,10 @@ class SDR_Link:
                 f"is the computer's output volume -- every application follows it.")
 
     def _level_range(self):
-        return self.profile.volume_range or (0.0, 100.0)
+        # FIX (2026-11-30): the controller's own range where it knows one --
+        # SDRangel's differs by channel; see rest_sdr.CHANNEL_VOLUME_RANGE.
+        return (getattr(self.controller, "volume_range", None)
+                or self.profile.volume_range or (0.0, 100.0))
 
     def get_volume(self):
         """
