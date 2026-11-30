@@ -1,0 +1,28 @@
+# SDRplay RSPdx tests (2026-11-29/30)
+
+**Setup:** RSPdx R2 on the Mac Mini, SDRplay API 3.15.1 (installed fresh; links in /usr/local/lib to /Library/SDRplayAPI/3.15.1). Brown and SDRoxide 1.7.4 both find it.
+
+## Span (works)
+| Rate | Span (app) | Brown's widest view |
+|---|---|---|
+| 2 MS/s | 2 MHz | 1.536 MHz (1.351 with CTR on) |
+| 4 MS/s | 4 MHz | 1.536 MHz |
+| 6 MS/s | 6 MHz | 6 MHz |
+| 10 MS/s | 10 MHz | 8 MHz |
+
+6 MS/s is the sweet spot. Small tuning steps keep the waterfall; jumps of ~0.1 MHz or more make Brown refill it (Brown's behaviour, not the app's).
+
+App changes pushed to main (7873647): span label fit, "62.5 kHz" log line, span list re-read on a rate change, label at 3 significant figures, level-settle (1.5 s read-back wait for RF gain, volume, squelch).
+
+## RF gain
+- On an RSP, rigctl's RF level is the LNA state (Brown and SDRoxide alike); Brown shows it live as the Gain slider in the RX chip (minus the state, -19..0 on 20 m). Settings → Radio's LNA state is only the saved starting value. With the RSP's AGC on, the AGC compensates, so RF gain changes little; with it off, Brown's audio AGC still keeps the speaker level steady, so the change shows on the S-meter and noise floor more than in the audio.
+- Brown's S-meter rises as RF gain goes down on an empty channel: it refers the level to the antenna, so the receiver's own noise reads higher as the LNA gain drops. A strong carrier reads the same.
+- **Brown bug, fixed in PR madmedicnl/sdroxide-brown#797** (opened 2026-11-30): `l RF` didn't follow an `L RF` on an RSP (the SDRplay control thread programs the LNA after `set_gain_element` returns; the engine read the gains straight away and never again). The PR ports only upstream's `IqSource::rx_gains_moved` / `Engine::poll_source_gains` hook (from upstream's automatic LNA, dividebysandwich/sdroxide 6cef0c40, KC2RGW) and says so. Tested: `L RF 0.20` from 0.722222 reads back 0.222222, the audio drops; the app's RF gain moves the Gain slider -19..0 and stays; converter test 19 passed; cargo check no warnings. Commit without the Claude-Session line (Mark's choice).
+- Not in #797 (one thing per PR): after Apply / reconnect Brown restores the LNA it remembered at SetGain time, read before the device took the new state. A possible follow-up.
+- **App (2026-11-30):** RF steps over rigctl learned from the SDR's raw levels (k/N), with a guard so 18ths seen only as 9ths aren't taken for 9 steps (an RSPdx's even LNA states). Tested on the Airspy Mini in Brown (21 steps, one a click). RSPdx in Brown with these patches: still to check.
+
+## SDRangel (2026-11-30, works)
+- **Mac:** SDRangel's SDRplay plugin (`libinputsdrplayv3.dylib`) looks for `@rpath/libsdrplay_api.so.3`, and its only rpath is `@executable_path/../Frameworks`, so the RSP wasn't listed. Fix: `sudo ln -s /usr/local/lib/libsdrplay_api.so.3 /Applications/SDRangel.app/Contents/Frameworks/libsdrplay_api.so.3`; redo after each SDRangel update. In the manual.
+- **Frequency:** works (device center + WDSP channel offset).
+- **RF gain = LNA.** REST: `lnaIndex` is the state (read and write); `lnaGain` is write-only (dB → SDRangel picks the state for the model and band; reads 0). **Never write `lnaIndex` out of range:** state 25 on 40 m left the RF list blank, the RSP deaf, and SDRangel hung on Stop (force-quit, replug, set RF by hand). The app sets `lnaGain` in dB and reads `lnaIndex`, shown as dB from the RSPdx's table for the band (SDRangel's `rspDxAttenuation`). Tested: knob 3 dB a click, 6 dB across -18 → -24 on 20 m, SDRangel's RF list matches at every step, never out of range.
+- Other RSP models share the hwType SDRplayV3, so they get the RSPdx's table: setting stays safe, the figure shown may differ. In the manual.
