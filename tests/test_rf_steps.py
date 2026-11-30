@@ -136,5 +136,37 @@ def _():
     poll(sdr, 1, wait=0)
     assert sdr.rf_gain == 44 and seen == [], (sdr.rf_gain, seen)
 
+# FIX (2026-11-30): Mark's Airspy Mini in Brown, 21 gain steps (0.619048 is
+# 13/21). A 2 % click is under half a step; he clicked faster than the
+# settle window, so it took two clicks a step and the step was never learned.
+
+def click(sdr, down=True):
+    """One knob click, as sdr_link makes it: to the next step of the grid."""
+    shown = sdr.rf_gain
+    steps = sdr.rf_gain_steps()
+    if down:
+        sdr.set_rf_gain(max(st for st in steps if st < shown - 1e-6))
+    else:
+        sdr.set_rf_gain(min(st for st in steps if st > shown + 1e-6))
+
+@case("21 steps, quick clicks: learned from the levels, one step a click")
+def _():
+    sdr, seen = make(states=21, level=13 / 21)
+    sdr.set_rf_gain(30)                     # Mark's L RF 0.3: lands on 6/21
+    poll(sdr, 3)
+    assert abs(sdr._client.level - 6 / 21) < 1e-9 and sdr.rf_gain == 29, (sdr.rf_gain, sdr._client.level)
+    assert sdr._rf_states == 21, sdr._rf_states
+    for k in (5, 4, 3):                     # quick clicks, a poll between
+        click(sdr)
+        poll(sdr, 1, wait=0)
+        assert abs(sdr._client.level - k / 21) < 1e-9, (k, sdr._client.level * 21, sdr._client.sent)
+
+@case("one level alone (2/7 of the way) is not taken for 7 steps")
+def _():
+    sdr, _ = make(states=21, level=6 / 21)
+    assert sdr._rf_denominator() is None, sdr._rf_denominator()
+    sdr._rf_seen.add(round(5 / 21, 6))
+    assert sdr._rf_denominator() == 21, sdr._rf_denominator()
+
 print("\n".join(out))
 print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")

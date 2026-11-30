@@ -288,6 +288,7 @@ class RigctlSDR:
         self.rf_gain_unit = "%"
         # FIX (2026-11-29): an SDR's coarse gain steps -- see _learn_rf_step.
         self._rf_ask = self._rf_states = None
+        self._rf_seen = set()        # FIX (2026-11-30): raw levels read -- see _rf_denominator
 
         # Called with the new value when it changes in the SDR itself.
         self.on_frequency = None
@@ -547,6 +548,7 @@ class RigctlSDR:
                 caps.add(RF_GAIN)
                 self.rf_gain = _percent(read)
                 self._rf_raw = float(read)          # FIX (2026-11-29)
+                self._rf_seen = {round(float(read), 6)}  # FIX (2026-11-30)
 
         # A CW decoder whose text comes over UDP -- SDRoxide's "Decoded CW over
         # UDP", once released. Nothing to ask the program: its output is
@@ -607,6 +609,7 @@ class RigctlSDR:
         self.bandwidth = None
         self._span_min = self._span_max = self._span_asked = None
         self._rf_ask = self._rf_states = None    # FIX (2026-11-29)
+        self._rf_seen = set()                     # FIX (2026-11-30)
         self.dsp_on = {}
         self.dsp_settings, self._levels_found = {}, set()
         self._hop = None
@@ -918,12 +921,37 @@ class RigctlSDR:
     # rounding -- not asked again.
     RF_ROUNDING_REACH = 20
 
+    # FIX (2026-11-30): THE STEPS FROM THE LEVELS THEMSELVES. Mark's Airspy
+    # Mini in Brown has 21 gain steps; a 2 % click is under half of one, and
+    # asking again twice as far waits out the settle window each time -- he
+    # clicked faster than that, so it took two clicks a step and the step was
+    # never learned. But Brown's raw levels are whole steps of the range:
+    # 0.619048 is 13/21, 0.285714 is 6/21. Once the SDR is seen to round a
+    # request, the smallest whole number of steps that fits every level read
+    # is its count. Two different levels at least -- one alone (2/7 of the
+    # way) cannot tell 7 steps from 21 -- and a count of 40 or under; finer
+    # than that, 2 % clicks already cross a step.
+    RF_MOST_STATES = 40
+
+    def _rf_denominator(self):
+        seen = [v for v in getattr(self, "_rf_seen", ()) if 1e-6 < v < 1 - 1e-6]
+        if len(seen) < 2:
+            return None
+        for n in range(2, self.RF_MOST_STATES + 1):
+            if all(abs(v * n - round(v * n)) < 3e-5 for v in seen):
+                return n
+        return None
+
     def _learn_rf_step(self, read, raw=None):
         """
         A believed RF read-back, against what was last asked for. True if it
         was rounded straight back and asked for again -- then it is not
         reported, and the knob stays where the operator put it.
         """
+        if raw is not None:
+            if not hasattr(self, "_rf_seen"):
+                self._rf_seen = set()
+            self._rf_seen.add(round(raw, 6))
         ask = getattr(self, "_rf_ask", None)
         if ask is None:
             return False
@@ -931,6 +959,22 @@ class RigctlSDR:
         if read == sent:
             self._rf_ask = None
             return False
+        # FIX (2026-11-30): rounded -- the count of steps from the levels, and
+        # a request rounded straight back goes one whole step at once.
+        if abs(read - sent) <= self.RF_ROUNDING_REACH:
+            states = self._rf_denominator()
+            if states:
+                self._rf_states = states
+                if read == before and sent != before and raw is not None:
+                    k = round(raw * states) + (1 if sent > before else -1)
+                    pct = round(k * 100 / states)
+                    if 0 <= k <= states and self._command(f"L RF {k / states:.6f}"):
+                        self._rf_ask = (before, pct, tries + 1)
+                        self.rf_gain = pct
+                        self._set("rf_gain", pct)
+                        return True
+                self._rf_ask = None
+                return False
         if (read == before and sent != before and tries < self.RF_RETRIES
                 and abs(sent - before) <= self.RF_ROUNDING_REACH):
             further = int(max(0, min(100, before + 2 * (sent - before))))
