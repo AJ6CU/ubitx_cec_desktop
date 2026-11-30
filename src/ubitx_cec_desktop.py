@@ -2467,7 +2467,7 @@ class UbitxCecDesktop(sCTk):
 
     def _volume_set(self, value):
         """
-        The volume knob moved: shown at once, sent when it settles (see
+        The volume knob moved: shown at once, and sent -- throttled (see
         SDR_Link.set_volume). The level before is kept a moment, so a
         double-click -- whose first click steps the knob -- can put it back.
         """

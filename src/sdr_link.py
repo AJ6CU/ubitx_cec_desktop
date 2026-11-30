@@ -1153,25 +1153,37 @@ class SDR_Link:
 
     def set_volume(self, percent):
         """
-        Sets the level, 0 to 100 -- once the slider stops moving.
+        Sets the level, 0 to 100 -- at once, then at most every
+        VOLUME_SETTLE_MS while the control keeps moving.
 
         Each change is a command to the SDR, or for the computer's volume an
         external program on the interface thread, and a dragged slider sends
-        dozens a second. Only the value it settles on is sent.
+        dozens a second.
+        FIX (2026-11-30): THROTTLED, NOT HELD BACK. Only the value it settled
+        on used to be sent, 150 ms after the last move -- and a knob scrolled
+        steadily never settles, so nothing changed until the scrolling
+        stopped (Mark: "a noticeable delay"). Now the first move is sent at
+        once, and while it keeps moving the latest value goes every 150 ms;
+        the last one is always sent.
         """
         self._pending_volume = max(0, min(100, int(float(percent))))
-        if self._volume_timer is not None:
-            try:
-                self.root.after_cancel(self._volume_timer)
-            except Exception:
-                pass
-        self._volume_timer = self.root.after(self.VOLUME_SETTLE_MS,
-                                             self._apply_volume)
+        if self._volume_timer is None:
+            self._apply_volume()
+            self._volume_timer = self.root.after(self.VOLUME_SETTLE_MS,
+                                                 self._volume_tick)
+
+    def _volume_tick(self):
+        """The throttle's interval is over: the latest value, if not yet sent."""
+        self._volume_timer = None
+        if self._pending_volume is not None and self._pending_volume != getattr(self, "_volume_sent", None):
+            self._apply_volume()
+            self._volume_timer = self.root.after(self.VOLUME_SETTLE_MS,
+                                                 self._volume_tick)
 
     def _apply_volume(self):
-        self._volume_timer = None
         if self._pending_volume is None:
             return
+        self._volume_sent = self._pending_volume
         if not self.volume_is_system_wide:
             bottom, top = self._level_range()
             level = bottom + (top - bottom) * self._pending_volume / 100
