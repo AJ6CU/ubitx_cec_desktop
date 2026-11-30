@@ -183,6 +183,10 @@ PASSBAND_FIXED_IN = (8, 1, 0)
 # by the dialogs' order, 0 Long and 3 Fast, NR2 1, AM 1 and FM 2 confirmed.
 # RTLSDR's gain is in tenths of a dB, in the R820T tuner's fixed steps, with
 # the dongle's own AGC in `agc`.
+# FIX (2026-11-30): Airspy (Mark's Mini, read from SDRangel's device
+# settings): `lnaGain` 0..14 in whole dB, its AGC in `lnaAGC` -- the LNA, the
+# first stage, as Brown's rigctl RF level drives. `mixerGain` and `vgaGain`
+# stay SDRangel's.
 
 def _int(value):
     return int(round(float(value)))
