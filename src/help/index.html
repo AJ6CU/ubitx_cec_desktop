@@ -493,6 +493,8 @@ bash uBITX-CEC-Desktop-<i>version</i>/install.sh</code></pre></li>
   <li>The installer checks for Python's Tk and venv packages (<code>python3-tk</code>, <code>python3-venv</code>), and for your membership of the <code>dialout</code> group, which lets you open the radio's serial port. It offers to add whatever is missing, using <code>sudo</code>. If it adds you to <code>dialout</code>, log out and in again before starting uBITX CEC Desktop.</li>
   <li>Start uBITX CEC Desktop from the application menu (Internet or Ham Radio), or type <code>ubitx-cec-desktop</code>.</li>
 </ol>
+<!-- FIX (2026-12-01): the desktop's scaling on Linux, and the way to set it by hand -->
+<div class="note"><b>On a high-resolution screen,</b> uBITX CEC Desktop follows the desktop's scaling. Some desktops give older programs like this one a whole-number scale, so at 166 % it comes out at 200 %, a little larger than your other windows. To choose the size yourself, start it from a terminal with <code>UBITX_SCALE=1.5 ubitx-cec-desktop</code>, using any figure from 1 to 4.</div>
 
 <h4>Upgrading</h4>
 <p>Download the new release and run its installer, in the same way as the first time. It replaces the program and keeps your settings.</p>
