@@ -1606,9 +1606,10 @@ class SDR_Link:
 
     def rf_gain_blocked(self):
         """Why the RF gain cannot be set just now -- or None if it can."""
+        # FIX (2026-11-30): short, for the knob's value line -- see
+        # _show_rf_gain (Mark: "not available with SDRangel" took two lines).
         if not self.has_rf_gain:
-            return (f"not available with {self.profile.name}" if self.connected
-                    else "needs a connected SDR")
+            return "not available" if self.connected else "no SDR"
         # FIX (2026-11-30): ONE LINE (Mark: the sentence wrapped and grew the
         # panel by several lines). Why, and where to switch it off, is in the
         # manual's "RF gain and volume".

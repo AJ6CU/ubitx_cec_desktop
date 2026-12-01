@@ -2374,14 +2374,14 @@ class UbitxCecDesktop(sCTk):
             self.rf_gain_knob.show("")
         reason = self.sdr.rf_gain_blocked()
         self.rf_gain_knob.set_live(reason is None and not self.model.locked)
-        # FIX (2026-11-30): THE HARDWARE'S AGC IN PLACE OF THE GAIN FIGURE, not
-        # in a note beneath (Mark: "LNA AGC ON" still added a line to the
-        # panel). The figure means nothing while the AGC sets the gain.
-        if reason and self.sdr.rf_gain_auto:
+        # FIX (2026-11-30): EVERY REASON IN PLACE OF THE GAIN FIGURE, on one
+        # line, not in a note beneath. Mark: "LNA AGC ON" beneath still added
+        # a line to the panel, and "not available with SDRangel" wrapped to
+        # two. Short enough for the knob's value line; which program offers
+        # what is in the manual's grid.
+        if reason:
             self.rf_gain_knob.show(reason)
-            self._set_rf_gain_note("")
-        else:
-            self._set_rf_gain_note(reason or "")
+        self._set_rf_gain_note("")
 
     # How much decoded text the strip keeps -- more than the widest window
     # shows -- and how much it shows if the line's width cannot be measured.
