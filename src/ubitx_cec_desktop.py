@@ -54,6 +54,7 @@ import webbrowser                      # FIX (2026-11-10): the Help button
 from datetime import datetime, timezone   # FIX (2026-11-10): Log QSO, UTC
 import logbook                         # FIX (2026-11-10): Log QSO writes
 import signal
+import sys
 import random
 import serial
 import tkinter as tk
@@ -2728,6 +2729,16 @@ class UbitxCecDesktop(sCTk):
         if not getattr(self, "_help_focus_bound", False):
             self.bind("<FocusIn>", self._back_from_help, add="+")
             self._help_focus_bound = True
+        # FIX (2026-12-01): on Linux, served over http from this computer, so
+        # a sandboxed browser (Ubuntu's Firefox snap) shows the pictures too.
+        # See help_server; the file is the fallback.
+        if sys.platform.startswith("linux"):
+            import help_server
+            served = help_server.url_for(os.path.dirname(os.path.abspath(self.HELP_FILE)),
+                                         section=section)
+            if served:
+                webbrowser.open(served)
+                return
         webbrowser.open(url + (f"#{section}" if section else ""))
 
     HELP_REFOCUS_S = 1.5
