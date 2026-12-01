@@ -1122,7 +1122,8 @@ then restart the computer.</li>
   <figcaption>Everything in place, with uBITX CEC Desktop connected and decoding.</figcaption>
 </figure>
   </li>
-  <li><b>Save it.</b> SDRangel keeps its setup when it closes normally. Saving it as a configuration in SDRangel also lets you get it back after a crash.</li>
+  <!-- FIX (2026-12-01): the menu and buttons, from SDRangel's source (mainwindow.cpp, configurationsdialog.ui) -->
+  <li><b>Save it.</b> SDRangel keeps its setup when it closes normally. To be able to get it back after a crash too, save it as a configuration: <span class="ui">Preferences → Configurations…</span>, then the first button under the list (its tip reads <i>Save current workspaces configuration as new configuration</i>). Give it a group and a description, such as <i>uBITX</i> and <i>HF receiver</i>. To bring it back, open the same window, select it and press the load button at the bottom (<i>Load selected configuration</i>).</li>
 </ol>
 <p><b>Tuning in SDRangel.</b> Tune by moving the <b>WDSP Receiver</b>: drag its center line in the device spectrum, scroll over that line (10 Hz a step, 100 Hz with Ctrl, 1 kHz with Shift), or change the <b>Δf</b> digits in its window. uBITX CEC Desktop follows. A plain click elsewhere in the spectrum doesn't tune: SDRangel moves a channel to a click only when the device set has a single channel, and this one has two.</p>
 <p><b>The band plan.</b> SDRangel has no band plan of its own. If you want the bands marked, its spectrum's <b>annotation markers</b> can do it: add them by hand, or import a <code>.csv</code> list, in the spectrum's markers dialog.</p>

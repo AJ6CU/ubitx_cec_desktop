@@ -153,8 +153,11 @@ or a running copy:
 2. *Brown and SDRoxide windows*: done (2026-11-20). Brown's is
    Settings → Detachable; SDRoxide 1.7.3's is Settings → UI → Display →
    Panadapter window. Both are in the help, with screenshots.
-3. *SDRangel's "Save it" step*: the exact menu name for saving the setup as
-   a configuration (the help only says "as a configuration in SDRangel").
+3. *SDRangel's "Save it" step*: done (2026-12-01), from SDRangel's source
+   (mainwindow.cpp, configurationsdialog.ui): Preferences → Configurations…,
+   the first button under the list ("Save current workspaces configuration
+   as new configuration"), a group and a description; the load button
+   brings it back. Worth a glance in SDRangel 8.1.0 to see it matches.
 4. *Gqrx*: done (2026-11-20). It keeps remote control on over a restart; the
    help says so.
 5. *The grid* ("What each program lets you control"):
