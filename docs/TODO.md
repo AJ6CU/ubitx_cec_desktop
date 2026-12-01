@@ -144,7 +144,7 @@ per-program sections (SDRoxide Brown, SDRoxide, SDR++, Gqrx, SDRangel) were
 drafted from the programs' READMEs and manuals; these points need Mark's eyes
 or a running copy:
 
-1. *Videos*: are they the right picks -- view counts could not be read, so
+1. *Videos*: OK for now (Mark, 2026-12-01). Are they the right picks -- view counts could not be read, so
    they were chosen as recent beginner videos plus the long-standing
    SignalsEverywhere ones. Especially the 2017 Gqrx video
    (youtube.com/watch?v=mBU7eSviy_0) and the SignalsEverywhere SDR++
@@ -170,7 +170,9 @@ or a running copy:
      drives VFOs on both SDRoxides; its README lists VFO A/B, split and
      RIT/XIT), but the intro of Setting up an SDR says VFO A/B and split come
      "with SDRoxide Brown". Try split on upstream: if it works, fix the
-     intro; if not, set the grid cell to –.
+     intro; if not, set the grid cell to –. *Done 2026-12-01: split works on
+     SDRoxide 1.7.4 (Mark); the intro now says "with SDRoxide or SDRoxide
+     Brown".*
 
 **Gqrx: RF gain via its gain stages (after 1.0).** Gqrx's remote control
 has no `RF` level, so the grid says –, but it does expose each of the dongle's
