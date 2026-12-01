@@ -275,8 +275,13 @@ class SDR_Link:
         """
         return self.controller.capabilities
 
-    def connect(self):
+    def connect(self, quiet=False):
         """
+        FIX (2026-11-30): quiet -- a failure not said. connect_when_ready
+        tries a dozen times while the program starts, so "could not reach"
+        came out before SDRangel was even up (Mark); it says why once,
+        when it gives up.
+
         Connects to the SDR at the configured address, finds out what it can
         do, and brings it into step.
 
@@ -317,8 +322,14 @@ class SDR_Link:
         if not self.controller.connect(host, port):
             # RestSDR says why; rigctl can only fail to answer. "Nothing to
             # tune" is said by the transport itself, once.
-            if getattr(self.controller, "last_failure", "unreachable") == "unreachable":
+            failure = getattr(self.controller, "last_failure", "unreachable")
+            if quiet:
+                console.debug("sdr", f"[sdr] {self.profile.name} not ready yet ({failure})")
+            elif failure == "unreachable":
                 console.warn(f"[sdr] could not reach {self.profile.name} at {host}:{port}")
+            elif failure == "nothing to tune":
+                console.warn(f"[sdr] {self.profile.name} is answering but offers nothing "
+                             f"to tune -- is the SDR device there, with an SSB demodulator?")
             self._report(False)
             return False
 
@@ -590,7 +601,7 @@ class SDR_Link:
         """
         if self.connected:
             return
-        if self.connect():
+        if self.connect(quiet=True):
             return                      # connect() looks again by itself
         if attempts <= 1:
             if getattr(self.controller, "last_failure", None) == "nothing to tune":

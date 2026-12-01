@@ -644,7 +644,9 @@ class RestSDR:
             # attempt normally finds them.
             if not self._nothing_said:
                 self._nothing_said = True
-                console.warn("[sdr] SDRangel is answering, but has no receiving device "
+                # FIX (2026-11-30): detail -- usual while SDRangel starts; the
+                # link warns if it never comes (connect_when_ready).
+                console.debug("sdr", "[sdr] SDRangel is answering, but has no receiving device "
                       "set with a channel in it yet -- still loading, or it "
                       "needs a demodulator (SSB). Waiting for one.")
             return False
@@ -977,13 +979,23 @@ class RestSDR:
         self.root.after(self.START_CHECK_MS, self._report_start)
         return True
 
-    def _report_start(self):
+    # FIX (2026-11-30): LOOKED AT AGAIN BEFORE IT IS CALLED A FAILURE. Mark's
+    # RTL-SDR read "error" a second after the start and then ran, so the
+    # warning ("is another program holding the dongle?") was false. Asked up
+    # to START_CHECKS times, START_CHECK_MS apart.
+    START_CHECKS = 4
+
+    def _report_start(self, checks=None):
         """Says whether the device came up -- the POST's own reply cannot."""
         if not self.is_connected:
             return
+        checks = self.START_CHECKS if checks is None else checks
         state = self.device_state()
         if state == "running":
             console.debug("sdr", "[sdr] SDRangel's device is running")
+        elif checks > 1:
+            console.debug("sdr", f"[sdr] SDRangel's device is {state!r}; looking again")
+            self.root.after(self.START_CHECK_MS, lambda: self._report_start(checks - 1))
         else:
             console.warn(f"[sdr] SDRangel's device did not come up (state {state!r}) -- "
                   f"is another program holding the dongle?")

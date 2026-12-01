@@ -262,6 +262,21 @@ FIT_SCALE_FILE = config_path("screen_fit.json")
 PINNED_AIDS_FILE = config_path("pinned_aids.json")
 
 
+
+# FIX (2026-11-30): A PORT THAT ISN'T THERE SAYS SO, in words (Mark: with the
+# USB-to-TTL adapter unplugged, the note was pyserial's "[Errno 2] could not
+# open port ...: No such file or directory"). Shown on Setup and in the
+# console; anything else keeps pyserial's own message, which says it best.
+def _port_failure(port, err):
+    """The note for a rig port that would not open."""
+    text = str(err)
+    missing = (getattr(err, "errno", None) == 2 or isinstance(err, FileNotFoundError)
+               or "No such file" in text or "cannot find the file" in text
+               or "FileNotFoundError" in text)
+    if missing:
+        return f"{port} isn't there -- is the USB-to-TTL adapter plugged in?"
+    return f"{port} would not open -- {err}"
+
 class NullRig:
     """
     Stands in for uBITX_Link when no port is open.
@@ -1253,7 +1268,7 @@ class UbitxCecDesktop(sCTk):
             stream = open_rig_port(value, gv.config.get_rig_baud())
         except Exception as err:
             self.rig_state = "failed"
-            self.rig_note = f"{value} would not open -- {err}"
+            self.rig_note = _port_failure(value, err)
             console.warn(f"[rig] {self.rig_note}")
             return False
 
