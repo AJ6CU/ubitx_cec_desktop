@@ -6861,6 +6861,13 @@ if __name__ == "__main__":
                 "AJ6CU.uBITXCECDesktop")
         except Exception as err:
             console.warn(f"[app] taskbar identity not set: {err}")
+    # FIX (2026-12-01): the desktop's scaling on Linux, which CustomTkinter
+    # leaves at 100 % (tiny on a high-resolution screen). Before the first
+    # window. See linux_scale.
+    if sys.platform.startswith("linux"):
+        import linux_scale
+        scale = linux_scale.apply()
+        console.debug("app", f"[app] Linux desktop scale {scale:g}")
     # FIX (2026-12-01): its own name in the Mac's menu bar, not "Python".
     # Before the first window: the menu is built when Tk starts.
     if sys.platform == "darwin":
