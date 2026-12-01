@@ -2,170 +2,145 @@
 
 <img src="../src/help/images/hero.png" alt="uBITX CEC Desktop above SDRoxide Brown's spectrum and waterfall, working as one" width="800">
 
-A desktop interface for uBITX radios running KD8CEC firmware, with an SDR
-program alongside it showing the band as a waterfall. The rig and the SDR are
-kept in step both ways: tune the rig and the SDR follows; click a signal in
-the SDR's waterfall and the rig tunes to it.
+A control panel for the uBITX running KD8CEC's firmware, on your laptop or
+desktop, with an SDR as the receiver. The uBITX transmits; the SDR receives;
+uBITX CEC Desktop keeps the two in step both ways. Tune the radio and the SDR
+follows; click a signal on the SDR's waterfall and the radio tunes to it.
 
 By Mark Hatch, AJ6CU. GPL v3.
 
-### Running it
+### Why it's worth it
+
+What an SDR beside your uBITX gives you, depending on the SDR program:
+
+* **A better receiver.** The SDR does the listening, with a cleaner signal
+  than the uBITX's own receiver and a filter width you choose.
+* **See the band.** A zoomable waterfall: click a signal and the uBITX is on
+  it.
+* **Listening aids the uBITX doesn't have:** AGC, noise reduction, noise
+  blanker, notch, squelch and a CW peak filter.
+* **An S-meter you can trust.** The SDR's own measurement, in S-units and
+  dBm, not an uncalibrated sensor reading.
+* **Split you can see.** Receive is always on the left and transmit always on
+  the right, so nothing moves when split goes on. One click puts you "up 1" or
+  "up 5", the way a DX station calls it.
+* **CW decoding on screen,** from the SDR program's decoder.
+* **RIT, VFO A/B and split** followed by the SDR (with SDRoxide or SDRoxide
+  Brown).
+* **One-click logging, channel sets and scanning,** with a scan that holds on
+  a signal.
+* **A big, readable panel.** A mouse, a keyboard and a full-size screen
+  instead of a small touch screen. The radio's own knob still works.
+* **Your choice of computer and SDR:** macOS, Windows, Linux or a Raspberry
+  Pi; RTL-SDR, SDRplay or Airspy dongles; five SDR programs.
+
+Without an SDR, it's still the uBITX's controls on a big screen, with both
+VFOs shown in split and QSO logging.
+
+### What you need
+
+* **A uBITX** (any version) running **KD8CEC firmware 1.2**, the Nextion build
+  at **57600 baud**. Ready-made files are in the
+  [firmware](https://github.com/AJ6CU/ubitx_cec_desktop_nextgen/tree/main/firmware)
+  folder.
+* **A USB-to-TTL serial adapter**, wired where a Nextion display would plug in.
+* **A computer** with Python 3.10 or newer.
+* **An SDR**, if you want one, with one of these programs: SDRoxide Brown
+  (recommended), SDRoxide, SDR++, Gqrx or SDRangel. Tested with RTL-SDR
+  dongles (V3, V4, V4L), SDRplay's RSPdx and RSP1A, and an Airspy Mini.
+* **With an SDR on the same antenna, a transmit/receive antenna switch.**
+  Required: without one, the uBITX's transmit power burns out the SDR's input
+  the first time you transmit.
+
+### Getting started
+
+1. Download the file for your computer from the
+   [Releases](https://github.com/AJ6CU/ubitx_cec_desktop_nextgen/releases)
+   page, under **Assets** of the newest release.
+2. Unpack it and run the installer inside. It checks for Python, installs
+   everything else in a folder of its own and makes a shortcut. No
+   administrator password is needed.
+3. Start uBITX CEC Desktop. On the first start it opens on **Setup**: choose
+   the adapter's port and press **Connect**.
+
+The manual walks through all of it, including flashing the firmware, wiring
+the adapter and setting up each SDR program:
+[uBITX-CEC-Desktop-Help.pdf](../src/help/uBITX-CEC-Desktop-Help.pdf). The
+same manual opens from the **Help** button in the program.
+
+### Where it stands
+
+1.0 release candidate. The rig and the SDR side both work day to day.
+`TODO.md` has what's planned next.
+
+---
+
+### For developers
+
+#### Running from source
 
 ```bash
+pip install -r requirements.txt
+cd src
 python3 ubitx_cec_desktop.py
 ```
 
 It needs `customtkinter`, `scustomtkinter` (the themed widget library it is
-built on) and `pyserial`. A widget whose theme block is missing fails
-loudly when it is built, and the error names it.
+built on), `pyserial` and `psutil`; Tk comes with Python. To see what it's
+doing, start it with `--debug rig,sdr` (or `all`); the manual's "Seeing what
+uBITX CEC Desktop is doing" lists the topics.
 
-On the first start there is no rig port yet, so the application opens on the
-**Setup** tab: choose the rig's serial port there. Every control still works
-without a radio — it just has nothing to talk to.
+#### Where it keeps its files
 
-### What is on screen
-
-* **Operate** — the two frequencies, with receive always on the left and
-  transmit always on the right, so nothing moves when split is turned on.
-  Click a digit to choose the tuning step, then turn the dial. Under the
-  frequencies are RIT, Lock and TX off. Below them are the meters, then the
-  controls you reach for while operating:
-  * the listening-aid lamps (AGC, NR, Notch, SQL, NB, CW, DEC). Click a lamp
-    to switch its function; the ▾ beside it opens that function's controls,
-    in the SDR's own terms. A pop-up can be pinned so it stays open. DEC
-    shows the SDR's CW decoder's copy (SDRangel's Morse Decoder, or SDRoxide's
-    decoded CW over UDP) in a strip along the bottom of the tab, setting the
-    filter, AGC and CW peak for decoding while it is on and putting them back
-    after.
-  * the filter;
-  * band, mode, and the SDR's bandwidth (how much of the band its waterfall
-    shows);
-  * RF gain and volume (double-click the volume knob to mute);
-  * split, the transmit offsets, and Log QSO.
-* **RX** — which receiver you are listening through, the rig or the SDR, and
-  the rig's own receive settings.
-* **Channels** — the rig's memories and your own channel sets, with
-  scanning.
-* **CW** — keyer settings.
-* **Setup** — the rig's port, the SDR program, the logbook, and the SDR's
-  finer settings.
-
-A control the rig or the SDR cannot serve is greyed rather than hidden, and
-where it matters the reason is shown beside it.
-
-### The SDR programs it drives
-
-| Program | How | What to set up in it |
-| :--- | :--- | :--- |
-| SDRangel | its REST API, port 8091 | A device set with a WDSP Receiver (preferred) or an SSB Demodulator — not both, if you want DEC: SDRangel's Morse Decoder listens to the first channel. Add a Channel Power channel for the S-meter, and the Morse Decoder feature for DEC. |
-| Gqrx | rigctl, port 7356 | Turn on remote control. |
-| SDR++ | rigctl, port 4532 | Turn on the rigctl server module. |
-| rigctld (Hamlib) | rigctl, port 4532 | Give the whole command line under Setup's SDR settings. |
-| SDRoxide | rigctl, port 4532 | v1.6.11 or later. Turn on its Hamlib (rigctl) server in Settings ▸ Servers, and for DEC its Decoded CW over UDP (port 9999). NB, NR, Notch, SQL, AGC, NR strength, RF gain and DEC all work. An older version needs the workarounds back — see `SDROXIDE_UPGRADE.md`. |
-| SDRoxide Brown | rigctl, port 4532 | madmedicnl's fork of SDRoxide. Turn on its Hamlib (rigctl) server in Settings ▸ Servers. As released, the filter goes through a mode switch-and-back and there is no DEC; squelch, AGC, NR strength, RF gain and the decoded CW output (port 9998) arrive with our PRs to it — see `SDROXIDE_UPGRADE.md`. On the Mac its app has the same name as SDRoxide's, so start it with the SDR path setting (see `TODO.md`). |
-
-Choose the program on the Setup tab. The application can start it for you,
-and closes only a program it started itself; one you started is yours and
-is left running.
-
-What each program is — its port, where it is installed, what it calls its
-modes, what it cannot do — is in `sdr_programs.json`. What its controls are
-— the knobs behind each lamp, their ranges, labels and units — is in
-`sdr_controls.json`. Both are data, not code: adding a program or a
-demodulator is an entry in a file, plus new code only if the program speaks
-a protocol not yet supported — `ADDING_AN_SDR.md` says how. SDRangel bugs that the application works
-around, and how to check whether a newer SDRangel has fixed them, are listed
-in `TODO.md` under "Waiting on SDRangel".
-
-### Keeping SDRangel's CPU down
-
-On the station (an RTL-SDR dongle at 1024 kS/s, macOS), SDRangel runs at
-about 50 % CPU. The Bandwidth slider barely changes that: the dongle samples
-at its full rate whatever the decimation, and decimation only thins what is
-passed on. DEC adds up to about 10 %.
-
-Most of the load is likely SDRangel drawing its spectrum and waterfall.
-These have not been measured one by one, but they are the settings to try,
-all in SDRangel:
-
-* **A lower spectrum refresh rate** (the FPS setting on the spectrum) —
-  usually the biggest saving, and a waterfall at 10–15 frames a second still
-  reads well.
-* **A smaller FFT size** on the spectrum — less work per frame, coarser
-  detail.
-* **A lower sample rate on the device itself** — the only one that cuts the
-  processing underneath, but it also lowers the widest bandwidth the slider
-  offers.
-* **Only the spectra you look at** — the device's main spectrum and the WDSP
-  receiver's own each cost drawing time.
-
-### Where it keeps its files
-
-Everything the application saves is in one folder in your home directory,
-the same on macOS, Linux and Windows:
-
-```
-~/.ubitx_cec_desktop/
-```
+Everything it saves is in one hidden folder in your home directory, the same
+on macOS, Linux and Windows: `~/.ubitx_cec_desktop/`.
 
 | File | What it holds |
 | :--- | :--- |
-| `settings.json` | The settings — rig port, SDR program and address, filter defaults, logbook, and the rest |
+| `settings.json` | The settings: rig port, SDR program and address, filter defaults, logbook, and the rest |
 | `channels.json` | Your channel sets, and how long a scan stays on each channel |
 | `geometry.json` | The window's size and position |
 | `pinned_aids.json` | Which listening-aid pop-ups were left pinned, and where |
-| `sdr_programs.json` | *Optional.* Your own SDR program entries, merged over the shipped `sdr_programs.json` |
-| `sdr_controls.json` | *Optional.* Your own ranges and labels for the SDR's controls, merged over the shipped `sdr_controls.json` |
+| `sdr_programs.json` | *Optional.* Your own SDR program entries, merged over the shipped ones |
+| `sdr_controls.json` | *Optional.* Your own ranges and labels for the SDR's controls, merged over the shipped ones |
 
-The folder is hidden (its name starts with a dot). To see it in Finder,
-press Cmd-Shift-. in your home folder; on Linux, `ls -a ~`. To back up the
-station or move it to another machine, copy the whole folder. To start
-afresh, quit the application and delete it.
+To back up the station or move it to another machine, copy the whole folder.
+To start afresh, quit uBITX CEC Desktop and delete it. Put your own changes to
+`sdr_programs.json` and `sdr_controls.json` in this folder, not beside the
+code, which is replaced on every update.
 
-The `sdr_programs.json` and `sdr_controls.json` beside the code are replaced
-when the application is updated, so put your own changes in the copies in
-the folder, not in those.
-
-### The code
+#### The code
 
 | File | What it is |
 | :--- | :--- |
 | `ubitx_cec_desktop.py` | The window. Reads the model, sends commands, and knows no SDR by name. |
 | `radio_model.py` | The model: what the rig last reported, in one form. |
-| `ubitx_link.py` | The rig's protocol — the one the Nextion display used. |
-| `serial_ports.py` | Finding and opening the rig's port, serial or network. |
+| `ubitx_link.py` | The rig's protocol, the one the Nextion display used. |
+| `serial_ports.py` | Finding and opening the rig's port. |
 | `sdr_link.py` | Keeps the SDR in step with the rig, and describes every SDR's functions the same way for the window. |
-| `rigctl_sdr.py`, `rigctl_client.py` | Driving SDR++, Gqrx, SDRoxide and rigctld over rigctl. |
+| `rigctl_sdr.py`, `rigctl_client.py` | Driving SDRoxide, SDRoxide Brown, SDR++, Gqrx and rigctld over rigctl. |
 | `rest_sdr.py` | Driving SDRangel over its REST API. |
 | `sdr_programs.py` + `.json` | What each SDR program is. |
 | `sdr_controls.py` + `.json` | What each SDR program's controls are. |
 | `sdr_launcher.py` | Starting and closing SDR programs. |
+| `console.py` | What is printed to the console, and when. |
 | `system_audio.py` | The computer's volume, for an SDR with no level of its own. |
 | `scanner.py` | Scanning a channel set, by tuning the rig. |
 | `channel_sets.py` | Your channel sets. |
 | `configuration.py` | The settings. |
 | `app_paths.py` | Where the application's files live. |
-| `ARCHITECTURE.md` | The layering, the rules, and why things are the way they are. Read first. |
-| `ADDING_AN_SDR.md` | How to add an SDR program, an SDRangel demodulator or device, or a new protocol — and the fields of `sdr_programs.json` and `sdr_controls.json`. |
-| `TODO.md` | Outstanding work and what to check at the station. |
-| `SDROXIDE_UPGRADE.md` | SDRoxide's and SDRoxide Brown's workarounds, the switch for each, and what to change as their fixes are released. |
-| `SDRANGEL_REST_NOTES.md` | What was found out about SDRangel's REST API, with the captures. |
 
-### The one rule
+In `docs/`: `ARCHITECTURE.md` (the layering, the rules, and why; read first),
+`ADDING_AN_SDR.md` (adding an SDR program, an SDRangel demodulator or device,
+or a protocol), `TODO.md` (outstanding work and what to check at the
+station), `SDROXIDE_UPGRADE.md` and `SDRANGEL_REST_NOTES.md`.
+
+#### The one rule
 
 **No view code writes to the model.** A control sends a command; the rig
 confirms; the confirmation updates the model; the model asks for one redraw.
-Grep for `self.model.<something> =` outside the transports — the only hits
+Grep for `self.model.<something> =` outside the transports: the only hits
 should be seeding values at startup.
 
-That is what makes the display trustworthy: it always shows what the rig
-reported, never what a control asked for. It is the rule worth checking as
-the code grows.
-
-### Where it stands
-
-The rig side and the SDR side both work day to day. Still to come, among
-other things: the rig's own S-meter, power and SWR readings; the CW and RX
-tabs' rig settings; and a question about whether the rig reports VFOs A and
-B continuously or only at startup. `TODO.md` has the full list, and
-`ARCHITECTURE.md` the open questions.
+That's what makes the display trustworthy: it always shows what the rig
+reported, never what a control asked for.
