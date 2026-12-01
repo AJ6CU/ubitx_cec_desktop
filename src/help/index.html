@@ -494,7 +494,7 @@ bash uBITX-CEC-Desktop-<i>version</i>/install.sh</code></pre></li>
   <li>Start uBITX CEC Desktop from the application menu (Internet or Ham Radio), or type <code>ubitx-cec-desktop</code>.</li>
 </ol>
 <!-- FIX (2026-12-01): the desktop's scaling on Linux, and the way to set it by hand -->
-<div class="note"><b>On a high-resolution screen,</b> uBITX CEC Desktop follows the desktop's scaling. Some desktops give older programs like this one a whole-number scale, so at 166 % it comes out at 200 %, a little larger than your other windows. To choose the size yourself, start it from a terminal with <code>UBITX_SCALE=1.5 ubitx-cec-desktop</code>, using any figure from 1 to 4.</div>
+<div class="note"><b>On a high-resolution screen,</b> uBITX CEC Desktop follows the desktop's scaling. <b>On Ubuntu with fractional scaling</b> (150 %, 166 % and so on), turn <i>off</i> the scaling setting for legacy (X11) applications in Settings → Displays: Ubuntu then scales uBITX CEC Desktop itself, to the same size as your other windows. With it on, Ubuntu tells older programs like this one to draw at a whole-number scale, 200 % instead of 166 %, and the window comes out too large. To choose the size yourself, start it from a terminal with <code>UBITX_SCALE=1.3 ubitx-cec-desktop</code>, using any figure from 1 to 4.</div>
 
 <h4>Upgrading</h4>
 <p>Download the new release and run its installer, in the same way as the first time. It replaces the program and keeps your settings.</p>
