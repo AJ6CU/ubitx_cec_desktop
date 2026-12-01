@@ -45,8 +45,8 @@ VFOs shown in split and QSO logging.
   folder.
 * **A USB-to-TTL serial adapter**, wired where a Nextion display would plug in.
 * **A computer** with Python 3.10 or newer.
-* **An SDR**, if you want one, with one of these programs: SDRoxide Brown
-  (recommended), SDRoxide, SDR++, Gqrx or SDRangel. Tested with RTL-SDR
+* **An SDR**, if you want one, with one of these programs: SDRoxide or SDRoxide Brown
+  (recommended), SDR++, Gqrx or SDRangel. Tested with RTL-SDR
   dongles (V3, V4, V4L), SDRplay's RSPdx and RSP1A, and an Airspy Mini.
 * **With an SDR on the same antenna, a transmit/receive antenna switch.**
   Required: without one, the uBITX's transmit power burns out the SDR's input
