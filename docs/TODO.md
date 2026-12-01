@@ -200,14 +200,29 @@ uBITX CEC Desktop to the SDR. A scanner in the SDR program (SDRoxide's and
 Brown's SCAN, SDRoxide's PANO, SDR++'s Scanner, SDRangel's Frequency Scanner)
 moves its frequency; uBITX CEC Desktop follows and drags the uBITX along, or a
 follow race sends a stale frequency back and stops the scan. Details, findings
-at the station and the reasoning: `docs/PANO.md`. Resolution, after 1.0:
+at the station and the reasoning: `docs/PANO.md`. Resolution, in RC2 or 1.1
+(Mark, 2026-12-01):
 1. Fix the follow race in `sdr_link.py` (late uBITX confirmations taken for a
    move at the rig; also bounces the SDR after two quick waterfall clicks), with
    the tests and station checks in PANO.md.
-2. Ask SDRoxide for a read-only `u SCANNING` (Hamlib's ext-func way), and Brown
-   for the same. Draft as `ubitx_cec_desktop/sdroxide/issue_scan_status.md`.
-3. When it exists: probe at connect, pause following while it reads 1, and
-   change the help from "don't use" to "works".
+2. A read-only `u SCANNING` (Hamlib's ext-func way). Brown: merged as PR #769
+   (2026-12-01). SDRoxide: to send the same, after the CW peak filter PR.
+3. Probe it at connect, pause following while it reads 1, do nothing on an
+   SDR program that doesn't answer it, and change the help from "don't use" to
+   "works" for Brown (and SDRoxide once it has it).
+
+**Channel export and import (Mark, 2026-12-01; RC2 or 1.1).** So the app's
+channel sets and the SDR programs' own memories and scanners can share one list.
+The common format is CHIRP CSV: Brown and SDRoxide both import and export their
+memory channels as CHIRP CSV, with folders, and it is what repeater directories
+hand out. To work out:
+* A set exports to one CHIRP CSV, and a CHIRP CSV imports as a new set (or into
+  the set on show). Which fields map: frequency, mode, name; the label and the
+  filter width have no CHIRP column, so say what is lost, both ways.
+* Whether to also read and write SDR++'s Frequency Manager lists (JSON) and
+  Gqrx's bookmarks (CSV), which their scanners use.
+* Where it sits: the Channels tab, beside the set menu.
+* Tests: a round trip through each format, and a file from Brown's own export.
 
 **Anchors: `id` rather than `name`.** Some renderers ignore `name` on an empty
 anchor, so a table of contents entry silently fails. Where the heading text
