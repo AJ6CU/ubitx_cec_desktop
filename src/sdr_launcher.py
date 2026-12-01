@@ -23,6 +23,7 @@ Windows install in particular lands wherever the operator chose. The "SDR
 Path" setting overrides it, and the Setup page asks for one when the guess
 fails.
 """
+import console
 import os
 import plistlib
 import shutil
@@ -243,10 +244,10 @@ class Started:
                 # settles it, which the wait below does.
                 if done.returncode != 0:
                     complaint = (done.stderr or "").strip()
-                    print(f"[sdr] {self.profile.app_name} answered the quit with: "
+                    console.warn(f"[sdr] {self.profile.app_name} answered the quit with: "
                           f"{complaint or done.returncode}")
                     if "-1743" in complaint or "not authorized" in complaint.lower():
-                        print("[sdr] macOS is blocking it: System Settings -> Privacy "
+                        console.warn("[sdr] macOS is blocking it: System Settings -> Privacy "
                               "& Security -> Automation, and allow this application "
                               "to control " + self.profile.app_name)
                 return True
@@ -255,12 +256,12 @@ class Started:
                                       capture_output=True, text=True, timeout=10,
                                       **_NO_WINDOW)
                 if done.returncode != 0:
-                    print(f"[sdr] asking {self.profile.name} to close failed: "
+                    console.warn(f"[sdr] asking {self.profile.name} to close failed: "
                           f"{(done.stdout or done.stderr or '').strip()}")
                     return False
                 return True
         except Exception as err:
-            print(f"[sdr] could not ask {self.profile.name} to quit: {err}")
+            console.warn(f"[sdr] could not ask {self.profile.name} to quit: {err}")
             return False
         return False
 

@@ -27,7 +27,7 @@ def reader():
                                   cw_wpm=None, cw_delay_tx_ms=None, cw_delay_rx_ms=None,
                                   cw_pending={})
     r = types.SimpleNamespace(_model=model)
-    ns = {"print": lambda *a, **k: None}
+    ns = {"print": lambda *a, **k: None, "console": __import__("types").SimpleNamespace(debug=lambda *a, **k: None, warn=lambda *a, **k: None, warn_burst=lambda *a, **k: None, on=lambda t: False)}
     for name, node in found.items():
         code = textwrap.dedent(ast.get_source_segment(src, node))
         decorated = any(getattr(d, "id", "") == "staticmethod" for d in node.decorator_list)
@@ -97,7 +97,7 @@ def rig():
     l.root = types.SimpleNamespace(after=lambda ms, fn: (timers.append(fn), len(timers))[1],
                                    after_cancel=lambda t: None)
     ns = {"EEPROM": EEPROM, "CHANNEL_WRITE_TIMEOUT_MS": 1500, "CHANNEL_READ_RETRIES": 2,
-          "STEP_SETTLE_MS": 150, "print": lambda *a, **k: None}
+          "STEP_SETTLE_MS": 150, "print": lambda *a, **k: None, "console": __import__("types").SimpleNamespace(debug=lambda *a, **k: None, warn=lambda *a, **k: None, warn_burst=lambda *a, **k: None, on=lambda t: False)}
     for name, node in sfound.items():
         exec(textwrap.dedent(ast.get_source_segment(lsrc, node)), ns)
         setattr(l, name, types.MethodType(ns[name], l))

@@ -1378,7 +1378,17 @@ then restart the computer.</li>
 <p>Check the SDR button on Operate. If it says reconnect, check the program's server setting (see its section under <a href="#sdr-setup">Setting up an SDR</a>) and press it.</p>
 <br>
 <h4>Seeing what uBITX CEC Desktop is doing</h4>
-<p>Start uBITX CEC Desktop from a terminal with <code>UBITX_SDR_TRACE=1</code> set, and the console shows every command sent to the SDR and every change it reports. That's the first thing to send with a problem report.</p>
+<!-- FIX (2026-11-30): the console is quiet by default; UBITX_DEBUG asks for detail (Mark) -->
+<p>Started from a terminal, uBITX CEC Desktop prints only warnings to its console: the radio not answering, a port that won't open, messages from the radio that can't be read, a settings file it can't use. To see more, set <code>UBITX_DEBUG</code> to one or more of these, separated by commas, or start it with <code>--debug</code> and the same names:</p>
+<ul>
+  <li><code>rig</code>: every message from the radio, and what's asked of it.</li>
+  <li><code>sdr</code>: what the SDR link does and finds, such as its spans and what the program offers.</li>
+  <li><code>trace</code>: every command sent to the SDR, and every change it reports.</li>
+  <li><code>timing</code>: how long the radio takes over each step of its start-up.</li>
+  <li><code>app</code>: everything else, such as channels, settings and the window.</li>
+  <li><code>all</code>: all of them.</li>
+</ul>
+<p>For example, on a Mac or Linux: <code>UBITX_DEBUG=rig,sdr</code> in front of the command that starts it. For a problem with the SDR, <code>UBITX_DEBUG=sdr,trace</code> is the first thing to send with a report.</p>
 
 <p style="margin-top:48px;color:var(--muted);font-size:14px">uBITX CEC Desktop. KD8CEC firmware by Ian Lee, KD8CEC.</p>
 </main>

@@ -87,7 +87,7 @@ def setup():
     link.root = types.SimpleNamespace(after=lambda ms, f: timers.append(f))
     reader = types.SimpleNamespace(_model=m, _radio_link=link)
     ns = {"STEP_SETTLE_MS": 150, "SPLIT_RIT_WAIT_MS": 300, "EXCHANGE_TIMEOUT_S": 5.0,
-          "print": lambda *a, **k: None}
+          "print": lambda *a, **k: None, "console": __import__("types").SimpleNamespace(debug=lambda *a, **k: None, warn=lambda *a, **k: None, warn_burst=lambda *a, **k: None, on=lambda t: False)}
     import time
     ns["monotonic"] = time.monotonic
     for name, node in list(hf.items()) + list(mf.items()):

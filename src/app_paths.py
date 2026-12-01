@@ -14,6 +14,7 @@ Files shipped WITH the application -- sdr_programs.json, sdr_controls.json,
 the theme -- are not here: they sit beside the code, and the operator's own
 files in this folder are merged over them.
 """
+import console
 import os
 
 CONFIG_DIR = os.path.join(os.path.expanduser("~"), ".ubitx_cec_desktop")
@@ -32,7 +33,7 @@ def config_path(name):
         try:
             os.makedirs(CONFIG_DIR, exist_ok=True)
         except OSError as err:
-            print(f"[app] could not make {shown(CONFIG_DIR)}: {err}")
+            console.warn(f"[app] could not make {shown(CONFIG_DIR)}: {err}")
     return os.path.join(CONFIG_DIR, name)
 
 

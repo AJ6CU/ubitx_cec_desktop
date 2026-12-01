@@ -46,6 +46,7 @@ WHAT IS WORTH KNOWING WHILE READING IT
 
 See ARCHITECTURE.md for the reasoning, and TODO.md for what is not done.
 """
+import console
 import atexit
 import json
 import os
@@ -1079,7 +1080,7 @@ class UbitxCecDesktop(sCTk):
         # none yet -- once; see ChannelSets.add_starter_sets.
         added = self.channel_sets.add_starter_sets()
         if added:
-            print(f"[channels] starter sets added: {', '.join(added)}")
+            console.debug("app", f"[channels] starter sets added: {', '.join(added)}")
 
         # on_change is _model_changed rather than refresh: the view redraws,
         # and the SDR is brought into step, from the same notification. schedule
@@ -1253,7 +1254,7 @@ class UbitxCecDesktop(sCTk):
         except Exception as err:
             self.rig_state = "failed"
             self.rig_note = f"{value} would not open -- {err}"
-            print(f"[rig] {self.rig_note}")
+            console.warn(f"[rig] {self.rig_note}")
             return False
 
         self.rig_stream = stream
@@ -1263,7 +1264,7 @@ class UbitxCecDesktop(sCTk):
         self.connection.command_headroom = self._headroom_setting()
         ubitx_link.apply_timing(self._timing_setting())
         self.rig_state, self.rig_note = "connected", f"connected on {value}"
-        print(f"[rig] {self.rig_note}")
+        console.debug("rig", f"[rig] {self.rig_note}")
         # Give the rig time to answer the startup dump before believing it.
         self._report_retries = 0
         self._answer_waited_ms = 0
@@ -1346,12 +1347,12 @@ class UbitxCecDesktop(sCTk):
             if (missing and self._report_retries < RIG_REPORT_RETRIES
                     and not self.model.transmitting):
                 self._report_retries += 1
-                print(f"[rig] restarting the rig for the missing values "
+                console.warn(f"[rig] restarting the rig for the missing values "
                       f"({self._report_retries} of {RIG_REPORT_RETRIES})")
                 self.connection.restart_rig()
                 self.after(RIG_ANSWER_MS, self._check_rig_answered)
             elif missing:
-                print("[rig] still missing after restarting -- shown as not known")
+                console.warn("[rig] still missing after restarting -- shown as not known")
             return
         # FIX (2026-11-06): NOT SILENT WHILE IT IS STILL BOOTING. The rig
         # holds its line low as it starts, and took longer than this check's
@@ -1361,14 +1362,14 @@ class UbitxCecDesktop(sCTk):
         self._answer_waited_ms += RIG_ANSWER_MS
         if (getattr(self.connection, "bytes_seen", 0)
                 and self._answer_waited_ms < RIG_ANSWER_MAX_MS):
-            print(f"[rig] the rig is still starting -- waiting "
+            console.debug("rig", f"[rig] the rig is still starting -- waiting "
                   f"({self._answer_waited_ms / 1000:.1f} s so far)")
             self.after(RIG_ANSWER_MS, self._check_rig_answered)
             return
         self.rig_state = "silent"
         self.rig_note = ("the port opened but the radio is not answering -- "
                          "is it switched on?")
-        print(f"[rig] {self.rig_note}")
+        console.warn(f"[rig] {self.rig_note}")
         self._show_rig_status()
         self._show_setup(SETUP_RADIO)
 
@@ -1382,7 +1383,7 @@ class UbitxCecDesktop(sCTk):
         if self.rig_state == "silent" and self.model.reports:
             self.rig_state = "connected"
             self.rig_note = getattr(self, "_connected_note", "connected")
-            print(f"[rig] the rig answered after all -- {self.rig_note}")
+            console.warn(f"[rig] the rig answered after all -- {self.rig_note}")
             self._show_rig_status()
             self.after(RIG_ANSWER_MS, self._check_rig_answered)
 
@@ -1415,7 +1416,7 @@ class UbitxCecDesktop(sCTk):
                                  for n in (256, 64, 32)]
             self.iconphoto(True, *self._icon_images)
         except Exception as err:
-            print(f"[app] no window icon: {err}")
+            console.debug("app", f"[app] no window icon: {err}")
 
     # -- window position and size -------------------------------------------
     def _remembered_position(self):
@@ -1473,7 +1474,7 @@ class UbitxCecDesktop(sCTk):
         except Exception as err:
             # Shown whatever happened: a window that never appears is worse
             # than one at the wrong size.
-            print(f"[app] could not size the window: {err}")
+            console.warn(f"[app] could not size the window: {err}")
             self._show()
             return
         # FIX (2026-11-13): SHOWN ONCE THE SIZE HAS SETTLED, not straight away
@@ -1533,7 +1534,7 @@ class UbitxCecDesktop(sCTk):
                     work = info.rcWork
                     return work.left, work.top, work.right, work.bottom
             except Exception as err:
-                print(f"[app] could not ask Windows for the screen size: {err}")
+                console.warn(f"[app] could not ask Windows for the screen size: {err}")
         return 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
 
     # Allowance for the window's frame and title bar, which Tk's size leaves
@@ -1580,7 +1581,7 @@ class UbitxCecDesktop(sCTk):
         new_x = max(left, min(x, right - width - frame_w))
         new_y = max(top, min(y, bottom - height - frame_h))
         if (new_x, new_y) != (x, y):
-            print(f"[app] moved the window onto the screen: +{x}+{y} -> +{new_x}+{new_y}")
+            console.debug("app", f"[app] moved the window onto the screen: +{x}+{y} -> +{new_x}+{new_y}")
             tk.Tk.wm_geometry(self, f"+{new_x}+{new_y}")
 
     def _apply_fitted_size(self):
@@ -1683,7 +1684,7 @@ class UbitxCecDesktop(sCTk):
             pass
         if not self.SCALING_FLOOR <= factor <= 1.0:
             factor = 1.0
-        print(f"[app] the display scale is now {self._display_scale():g} -- fitting the window again")
+        console.debug("app", f"[app] the display scale is now {self._display_scale():g} -- fitting the window again")
         if abs(ScalingTracker.widget_scaling - factor) > 0.001:
             ctk.set_widget_scaling(factor)
         self.update_idletasks()
@@ -1737,7 +1738,7 @@ class UbitxCecDesktop(sCTk):
             factor = max(ScalingTracker.widget_scaling / over * 0.99, self.SCALING_FLOOR)
             if factor >= ScalingTracker.widget_scaling:
                 return
-            print(f"[app] {self.winfo_reqwidth()}x{self.winfo_reqheight()} does not fit the "
+            console.warn(f"[app] {self.winfo_reqwidth()}x{self.winfo_reqheight()} does not fit the "
                   f"{screen_w}x{screen_h} screen -- "
                   f"scaling {factor:.2f} of the display's")
             ctk.set_widget_scaling(factor)
@@ -1782,7 +1783,7 @@ class UbitxCecDesktop(sCTk):
             with open(FIT_SCALE_FILE, "w") as handle:
                 json.dump(data, handle, indent=1)
         except OSError as err:
-            print(f"[app] could not remember the screen-fit scaling: {err}")
+            console.warn(f"[app] could not remember the screen-fit scaling: {err}")
 
     # FIX (2026-11-13): BY THE CLOCK, NOT BY COUNTING CHECKS. Twenty checks
     # 100 ms apart were meant to be two seconds; on the X1 Carbon, busy
@@ -1836,7 +1837,7 @@ class UbitxCecDesktop(sCTk):
 
     def _on_close(self):
         """The window's close button."""
-        print("[app] closing")
+        console.debug("app", "[app] closing")
         self.close_down()
         self.destroy()
 
@@ -2625,7 +2626,7 @@ class UbitxCecDesktop(sCTk):
         try:
             ctk.set_appearance_mode(self.APPEARANCES[choice])
         except Exception as err:
-            print(f"[setup] appearance {choice!r} not applied: {err}")
+            console.warn(f"[setup] appearance {choice!r} not applied: {err}")
         if not save:
             return
         try:
@@ -2655,7 +2656,7 @@ class UbitxCecDesktop(sCTk):
 
     def _open_help(self, section=""):
         if not os.path.exists(self.HELP_FILE):
-            print(f"[help] not found: {self.HELP_FILE}")
+            console.warn(f"[help] not found: {self.HELP_FILE}")
             return
         url = "file://" + os.path.abspath(self.HELP_FILE).replace(os.sep, "/")
         if not url.startswith("file:///"):
@@ -3108,7 +3109,7 @@ class UbitxCecDesktop(sCTk):
             self.audio_note.configure(
                 text="", height=int(self.audio_note.winfo_reqheight() / scale) + 2)
         except Exception as err:
-            print(f"[app] audio note height not reserved: {err}")
+            console.warn(f"[app] audio note height not reserved: {err}")
 
         # FIX (2026-11-10): ATT AND IFS WORK (Mark) -- the rig's own front end,
         # so live only while listening through the rig, with a rig to send to
@@ -4792,7 +4793,7 @@ class UbitxCecDesktop(sCTk):
         try:
             ports = list_rig_ports(show_all=show_all)
         except Exception as err:            # pyserial missing, or an odd system
-            print(f"[rig] could not list the ports: {err}")
+            console.warn(f"[rig] could not list the ports: {err}")
             ports = []
         # The LABEL is what the operator picks from -- "FTDI" against "CH340"
         # is the distinction they would use -- so the device it means is kept
@@ -5063,7 +5064,7 @@ class UbitxCecDesktop(sCTk):
         # start the next -- the wrong program, or none. Choosing the same
         # program again keeps it.
         if key != gv.config.get_sdr_software() and gv.config.get_sdr_path():
-            print(f"[sdr] custom location {gv.config.get_sdr_path()!r} cleared: "
+            console.debug("sdr", f"[sdr] custom location {gv.config.get_sdr_path()!r} cleared: "
                   f"{shown} is looked for in its usual places")
             gv.config.set_sdr_path("")
             self._show_sdr_path()
@@ -5172,7 +5173,7 @@ class UbitxCecDesktop(sCTk):
                 # Listening already: move to the new port now.
                 self.sdr.controller.set_decoder(False)
                 self.sdr.controller.set_decoder(True)
-        print(f"[sdr] {fresh.name}'s decoded CW now expected on 127.0.0.1:"
+        console.debug("sdr", f"[sdr] {fresh.name}'s decoded CW now expected on 127.0.0.1:"
               f"{fresh.decoder_udp_port}")
         self._show_decoder_port()
 
@@ -5625,7 +5626,7 @@ class UbitxCecDesktop(sCTk):
         self._off_band_below = None
         for i, (name, freq, endfreq) in enumerate(self.model.BANDS):
             if name == label:
-                print("band change", self.model.active, freq)
+                console.debug("app", "band change", self.model.active, freq)
                 # "rx", NOT model.active.
                 #
                 # set_role_frequency takes a ROLE. Handing it a VFO name --
@@ -5718,7 +5719,7 @@ class UbitxCecDesktop(sCTk):
         except Exception as e:
             if not getattr(self, "_fit_label_failed", False):
                 self._fit_label_failed = True
-                print(f"[ui] span label not fitted: {type(e).__name__}: {e}")
+                console.warn(f"[ui] span label not fitted: {type(e).__name__}: {e}")
             return
         if need != self.bandwidth_label.cget("width"):
             self.bandwidth_label.configure(width=need)
@@ -6610,7 +6611,10 @@ class UbitxCecDesktop(sCTk):
             except (AttributeError, TypeError, ValueError):
                 minutes = 0
             ok, message = logbook.append_qso(path, qso, minutes)
-            print(f"[log] {message} ({path})")
+            if ok:
+                console.debug("app", f"[log] {message} ({path})")
+            else:
+                console.warn(f"[log] {message} ({path})")
             if ok:
                 win.destroy()
             else:
@@ -6788,7 +6792,7 @@ if __name__ == "__main__":
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
                 "AJ6CU.uBITXCECDesktop")
         except Exception as err:
-            print(f"[app] taskbar identity not set: {err}")
+            console.warn(f"[app] taskbar identity not set: {err}")
     # ctk.set_appearance_mode("dark")
     radio = UbitxCecDesktop()
 
@@ -6809,7 +6813,7 @@ if __name__ == "__main__":
     atexit.register(radio.close_down)
 
     def _leave(number, frame):
-        print(f"[app] signal {number} -- closing down")
+        console.debug("app", f"[app] signal {number} -- closing down")
         radio.close_down()
         raise SystemExit(0)
 

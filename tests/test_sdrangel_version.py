@@ -13,6 +13,8 @@ _print = builtins.print
 said = []
 builtins.print = lambda *a, **k: said.append(" ".join(map(str, a)))
 rest_sdr = importlib.import_module("rest_sdr")
+import console
+console.ON.add("sdr")     # FIX (2026-11-30): the version line is sdr detail now
 builtins.print = _print
 from sdr_programs import MODE, NR
 

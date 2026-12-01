@@ -1,3 +1,4 @@
+import console
 import os
 import tkinter.font as font
 from tkinter import messagebox
@@ -196,7 +197,7 @@ def refresh_menu_by_name(parent, widget_name, new_list, selected_val=None):
 
     # Safety check: Ensure everything required exists on the parent
     if not menu_widget or not string_var or not callback_func:
-        print(f"Error: Missing attribute(s) for '{widget_name}' on the parent.")
+        console.warn(f"Error: Missing attribute(s) for '{widget_name}' on the parent.")
         return
 
     # 2. Clear out all the old menu options from the UI display

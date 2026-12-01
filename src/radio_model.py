@@ -49,6 +49,7 @@ view redraws from it. A control that changed state locally would be guessing.
 Machine firmware encodes  DFT(default) = 0, LSB=2, USB=3, CWL=4,CWU=5
 DFT only used for EEPROM channels, 1 reserved for other
 """
+import console
 
 MODES = ("DFT", "ERR", "LSB", "USB", "CWL", "CWU")
 
@@ -303,7 +304,7 @@ class RadioModel:
         resume each other early.
         """
         self._suspended += 1
-        print(f"[susp] suspend -> {self._suspended}")
+        console.debug("rig", f"[susp] suspend -> {self._suspended}")
         if self._frozen_active is None:
             self._frozen_active = self.active
 
@@ -311,7 +312,7 @@ class RadioModel:
         """Releases a suspend, and redraws if that was the last one."""
         if self._suspended:
             self._suspended -= 1
-        print(f"[susp] resume  -> {self._suspended}")
+        console.debug("rig", f"[susp] resume  -> {self._suspended}")
         if not self._suspended:
             self._frozen_active = None
             self.changed()

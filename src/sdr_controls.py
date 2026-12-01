@@ -26,6 +26,7 @@ The in-memory shape is the one rest_sdr has always used -- each setting with
 callable `store`, `load` and `text`, a function's `knobs` a callable of the
 settings held -- so the transport reads it as before.
 """
+import console
 import json
 import math
 import os
@@ -92,7 +93,7 @@ def parse_version(text):
 
 
 def _complain(where, what, why):
-    print(f"[sdr] {where}: {what} {why} -- left out")
+    console.warn(f"[sdr] {where}: {what} {why} -- left out")
 
 
 def _setting(entry, where, what):
@@ -230,7 +231,7 @@ def _read(path, where):
         with open(path, "r", encoding="utf-8") as handle:
             data = json.load(handle)
     except Exception as err:
-        print(f"[sdr] {where} ({shown(path)}) could not be read: {err}")
+        console.warn(f"[sdr] {where} ({shown(path)}) could not be read: {err}")
         return {}
     return data if isinstance(data, dict) else {}
 

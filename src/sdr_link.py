@@ -38,6 +38,7 @@ SDR is recorded as already sent, so when the rig confirms it and the model
 changes, follow() does not send it straight back. The controller has its own
 share of this -- see its set_frequency_hz and set_mode.
 """
+import console
 import globalvars as gv
 from time import sleep, monotonic
 
@@ -196,7 +197,7 @@ class SDR_Link:
             return RigctlSDR(self.root, profile)
         if profile.protocol == "rest":
             return RestSDR(self.root, profile)
-        print(f"[sdr] {profile.name} speaks {profile.protocol}, which this "
+        console.warn(f"[sdr] {profile.name} speaks {profile.protocol}, which this "
               f"version cannot drive yet")
         return RigctlSDR(self.root, profile_for("none"))
 
@@ -258,7 +259,7 @@ class SDR_Link:
         self._qsy = None
         self._rig_mode_asked = None     # see RIG_MODE_PENDING_SECONDS
         self._rig_mode_asked_at = 0.0
-        print(f"[sdr] now set up for {self.profile.name}")
+        console.debug("sdr", f"[sdr] now set up for {self.profile.name}")
 
     @property
     def started_here(self):
@@ -286,7 +287,7 @@ class SDR_Link:
         # "No SDR" is a setting, not a failure: nothing is tried, and the
         # interface greys what an SDR would have served.
         if not gv.config.sdr_enabled():
-            print("[sdr] no SDR selected in the settings")
+            console.debug("sdr", "[sdr] no SDR selected in the settings")
             self._report(False)
             return False
 
@@ -317,7 +318,7 @@ class SDR_Link:
             # RestSDR says why; rigctl can only fail to answer. "Nothing to
             # tune" is said by the transport itself, once.
             if getattr(self.controller, "last_failure", "unreachable") == "unreachable":
-                print(f"[sdr] could not reach {self.profile.name} at {host}:{port}")
+                console.warn(f"[sdr] could not reach {self.profile.name} at {host}:{port}")
             self._report(False)
             return False
 
@@ -340,7 +341,7 @@ class SDR_Link:
         self._rig_mode_asked_at = 0.0
         self.follow()
 
-        print(f"[sdr] connected to {self.profile.name} at {host}:{port}; "
+        console.debug("sdr", f"[sdr] connected to {self.profile.name} at {host}:{port}; "
               f"it can do: {', '.join(sorted(self.capabilities))}")
         self._report(True)
 
@@ -369,12 +370,12 @@ class SDR_Link:
         # where it does nothing: a closing application that prints not a word
         # about the SDR gives no way to tell "left it alone deliberately"
         # from "thought there was nothing to close".
-        print(f"[sdr] closing: started by us = {self.started_here}, "
+        console.debug("sdr", f"[sdr] closing: started by us = {self.started_here}, "
               f"connected = {self.connected}")
         if self.started_here:
             self.close_program()
             return
-        print(f"[sdr] {self.profile.name} was not started here; leaving it running")
+        console.debug("sdr", f"[sdr] {self.profile.name} was not started here; leaving it running")
         self.disconnect()
 
     def disconnect(self):
@@ -422,12 +423,12 @@ class SDR_Link:
             return ""                   # already ours, still running
 
         if sdr_launcher.running_process(self.profile) is not None:
-            print(f"[sdr] {self.profile.name} is already running; "
+            console.debug("sdr", f"[sdr] {self.profile.name} is already running; "
                   f"attaching to it and leaving it running on exit")
             return f"{self.profile.name} is already running"
 
         handle, note = sdr_launcher.start(self.profile, gv.config.get_sdr_path())
-        print(f"[sdr] {note}")
+        console.debug("sdr", f"[sdr] {note}")
         if handle is None:
             return note
         self._program = handle
@@ -441,7 +442,7 @@ class SDR_Link:
         closed by mistake: there is nothing here to close it with.
         """
         if self._program is None:
-            print("[sdr] nothing to close -- no program is held")
+            console.debug("sdr", "[sdr] nothing to close -- no program is held")
             return True
 
         # THE ORDER MATTERS, and getting it wrong is what broke Gqrx.
@@ -460,11 +461,11 @@ class SDR_Link:
             self.controller.disconnect()
 
         running = self._program.is_running()
-        print(f"[sdr] asking {self._program.profile.name} to quit "
+        console.debug("sdr", f"[sdr] asking {self._program.profile.name} to quit "
               f"(still running = {running}, process id = {self._program.pid})")
         closed, note = sdr_launcher.stop(self._program,
                                          force_if_needed=force_if_needed)
-        print(f"[sdr] {note or ('it had already gone' if closed else 'it is still there')}")
+        console.debug("sdr", f"[sdr] {note or ('it had already gone' if closed else 'it is still there')}")
         # Let go either way: a program left running is the operator's to
         # close, and holding a handle would only tempt a later version into
         # forcing it.
@@ -500,11 +501,11 @@ class SDR_Link:
         try:
             self.controller.discover()
         except Exception as err:
-            print(f"[sdr] asking {self.profile.name} again failed: {err}")
+            console.warn(f"[sdr] asking {self.profile.name} again failed: {err}")
             return
         gained = set(self.capabilities) - before
         if gained:
-            print(f"[sdr] {self.profile.name} can also do: {', '.join(sorted(gained))}")
+            console.debug("sdr", f"[sdr] {self.profile.name} can also do: {', '.join(sorted(gained))}")
             self._report(self.connected)
         elif self._audio_state() != heard_before:
             self._audio_changed()
@@ -554,7 +555,7 @@ class SDR_Link:
                 return True
             name = leaving.name
             if not (callable(self.on_needs_closing) and self.on_needs_closing(name)):
-                print(f"[sdr] {name} is yours and is left running; it holds the "
+                console.warn(f"[sdr] {name} is yours and is left running; it holds the "
                       f"SDR device, so {wanted.name} may not be able to start")
                 return False
             started = sdr_launcher.Started(leaving,
@@ -562,15 +563,15 @@ class SDR_Link:
 
         closed, note = sdr_launcher.stop(started)
         if note:
-            print(f"[sdr] {note}")
+            console.debug("sdr", f"[sdr] {note}")
 
         if not closed:
             name = started.profile.name
             if callable(self.on_needs_force) and self.on_needs_force(name):
                 closed, note = sdr_launcher.stop(started, force_if_needed=True)
-                print(f"[sdr] {note}")
+                console.debug("sdr", f"[sdr] {note}")
             else:
-                print(f"[sdr] {name} is still running and holds the SDR device; "
+                console.warn(f"[sdr] {name} is still running and holds the SDR device; "
                       f"{wanted.name} may not be able to start")
 
         self._program = None
@@ -593,11 +594,11 @@ class SDR_Link:
             return                      # connect() looks again by itself
         if attempts <= 1:
             if getattr(self.controller, "last_failure", None) == "nothing to tune":
-                print(f"[sdr] {self.profile.name} is running but never offered "
+                console.warn(f"[sdr] {self.profile.name} is running but never offered "
                       f"anything to tune; giving up for now. Check its window: "
                       f"is the SDR device there, with an SSB demodulator?")
             else:
-                print(f"[sdr] {self.profile.name} did not answer; giving up for now")
+                console.warn(f"[sdr] {self.profile.name} did not answer; giving up for now")
             return
         self._waiting_for_program = self.root.after(
             wait_ms, lambda: self.connect_when_ready(attempts - 1, wait_ms))
@@ -605,7 +606,7 @@ class SDR_Link:
     def _lost(self):
         """The controller found the connection gone -- SDR++ closed, say."""
         self._decoding, self._decode_saved = False, None
-        print(f"[sdr] lost the connection to {self.profile.name}")
+        console.warn(f"[sdr] lost the connection to {self.profile.name}")
         self._report(False)
 
     def _report(self, connected):
@@ -613,7 +614,7 @@ class SDR_Link:
             try:
                 self.on_status(connected)
             except Exception as err:
-                print(f"[sdr] status callback failed: {err}")
+                console.warn(f"[sdr] status callback failed: {err}")
 
     # ------------------------------------------------------------------
     # Rig to SDR++
@@ -761,7 +762,7 @@ class SDR_Link:
         target, at, asked = self._qsy
         m = self._model
         if monotonic() - at > RIT_CONFIRM_SECONDS:
-            print(f"[sdr] the rig did not reach {target} -- following the rig")
+            console.warn(f"[sdr] the rig did not reach {target} -- following the rig")
             self._qsy = None
             self._sent_hz = None
             return False
@@ -811,7 +812,7 @@ class SDR_Link:
                     self._model.role_frequency("rx")) == "USB" else "CWL")
         elif rig_mode is None:
             # A mode the rig cannot use: not passed on.
-            print(f"[sdr] {self.profile.name} is in {sdr_mode}, which the rig "
+            console.warn(f"[sdr] {self.profile.name} is in {sdr_mode}, which the rig "
                   f"cannot use; leaving the rig in {current}")
             self._sent_mode = sdr_mode
             return
@@ -875,7 +876,7 @@ class SDR_Link:
             if monotonic() - at > RIT_CONFIRM_SECONDS:
                 # The rig never confirmed. It leads: the SDR is put back to
                 # the rig's RIT, below -- _sent_rit forgotten so it is sent.
-                print(f"[sdr] the rig did not confirm RIT "
+                console.warn(f"[sdr] the rig did not confirm RIT "
                       f"{'on' if want_on else 'off'} -- following the rig")
                 self._rit_asked = None
                 self._sent_rit = None
@@ -975,7 +976,7 @@ class SDR_Link:
             if rig_vfo == target:
                 self._vfo_pending = None
             elif monotonic() - at > VFO_CONFIRM_SECONDS:
-                print(f"[sdr] the rig did not switch to VFO {target.upper()} "
+                console.warn(f"[sdr] the rig did not switch to VFO {target.upper()} "
                       f"-- the SDR goes back to the rig's")
                 self._vfo_pending = None
                 self._sent_vfo = None
@@ -1045,7 +1046,7 @@ class SDR_Link:
         m = self._model
         self._vfo_switch_at = monotonic()
         if m.transmitting or m.locked:     # FIX (2026-11-09): RIT now goes with it
-            print("[sdr] A/B exchanged in the SDR -- not now; the SDR is put back")
+            console.warn("[sdr] A/B exchanged in the SDR -- not now; the SDR is put back")
             self._sent_hz = self._sent_other_hz = self._sent_mode = None
             self.follow()
             return
@@ -1071,7 +1072,7 @@ class SDR_Link:
                 return
             if monotonic() - at <= SPLIT_CONFIRM_SECONDS:
                 return                            # the model is the rig's old state
-            print(f"[sdr] the rig did not confirm split "
+            console.warn(f"[sdr] the rig did not confirm split "
                   f"{'on' if want else 'off'} -- following the rig")
             self._split_asked = None
             self._sent_split = None
@@ -1089,7 +1090,7 @@ class SDR_Link:
             self._sent_split = on
             return
         if m.transmitting or m.locked:
-            print("[sdr] split changed in the SDR -- not now; the SDR is put back")
+            console.warn("[sdr] split changed in the SDR -- not now; the SDR is put back")
             self._sent_split = None
             self.follow()
             return
@@ -1346,7 +1347,7 @@ class SDR_Link:
             return
         if on:
             if not self.controller.set_decoder(True):
-                print(f"[sdr] {self.profile.name}'s CW decoder could not be started")
+                console.warn(f"[sdr] {self.profile.name}'s CW decoder could not be started")
                 return
             self._decode_saved = {
                 "filter": self.controller.filter_width,
@@ -1361,7 +1362,7 @@ class SDR_Link:
             if self._decode_saved["cw"] is False:
                 self.controller.set_dsp("cw", True)
             self._decoding = True
-            print(f"[sdr] decoding CW through {self.profile.name}")
+            console.debug("sdr", f"[sdr] decoding CW through {self.profile.name}")
         else:
             self.controller.set_decoder(False)
             saved, self._decode_saved = self._decode_saved or {}, None
@@ -1379,7 +1380,7 @@ class SDR_Link:
             try:
                 self.on_decoded(text)
             except Exception as err:
-                print(f"[sdr] decoder callback failed: {err}")
+                console.warn(f"[sdr] decoder callback failed: {err}")
 
     def dsp_actions(self, function):
         """A function's own buttons: [(label, action, enabled)] -- Gqrx's A and R."""
@@ -1821,7 +1822,7 @@ class SDR_Link:
             try:
                 self.on_signal()
             except Exception as err:
-                print(f"[sdr] signal callback failed: {err}")
+                console.warn(f"[sdr] signal callback failed: {err}")
 
     def _audio_changed(self):
         """The SDR's own level, mute or squelch was changed in the SDR itself."""
@@ -1829,7 +1830,7 @@ class SDR_Link:
             try:
                 self.on_audio()
             except Exception as err:
-                print(f"[sdr] audio callback failed: {err}")
+                console.warn(f"[sdr] audio callback failed: {err}")
 
     # ------------------------------------------------------------------
     # Filter
@@ -1842,11 +1843,11 @@ class SDR_Link:
         command -- so this is the only place it can be changed.
         """
         if not self.connected:
-            print("[sdr] not connected; the filter is SDR++'s to set")
+            console.debug("sdr", "[sdr] not connected; the filter is SDR++'s to set")
             return
         width_hz = max(50, int(width_hz))
         if FILTER not in self.capabilities:
-            print(f"[sdr] {self.profile.name} does not accept a filter width")
+            console.warn(f"[sdr] {self.profile.name} does not accept a filter width")
             return
         if self.controller.set_filter_width(width_hz):
             self._set_model_filter(self.controller.filter_width)

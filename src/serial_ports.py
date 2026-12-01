@@ -28,6 +28,7 @@ tells the two apart and checks the address before anything tries to open it,
 because a mistyped one otherwise fails as a puzzling timeout rather than as
 a mistake.
 """
+import console
 import sys
 
 # FIX (2026-11-30): THE NETWORK RIG IS OFF FOR 1.0 (Mark, 2026-11-21). A
@@ -272,6 +273,6 @@ def open_rig_port(text, baud, timeout=5, reset=False):
         except Exception as err:
             # Not every adapter exposes DTR. Opening it may have reset the
             # rig anyway, so carry on rather than refuse the connection.
-            print(f"[rig] could not pulse DTR on {value} ({err}); "
+            console.warn(f"[rig] could not pulse DTR on {value} ({err}); "
                   f"the rig may not have restarted")
     return stream

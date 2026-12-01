@@ -42,7 +42,7 @@ def _():
     l.set_mode = lambda mode: done.append(("mode", mode))
     l._request_frequency = lambda hz: done.append(("rx", hz))
     ns = {"monotonic": __import__("time").monotonic, "EXCHANGE_TIMEOUT_S": 5.0,
-          "STEP_SETTLE_MS": 150, "print": lambda *a, **k: None}
+          "STEP_SETTLE_MS": 150, "print": lambda *a, **k: None, "console": __import__("types").SimpleNamespace(debug=lambda *a, **k: None, warn=lambda *a, **k: None, warn_burst=lambda *a, **k: None, on=lambda t: False)}
     for name, node in lf.items():
         exec(textwrap.dedent(ast.get_source_segment(lsrc, node)), ns)
         setattr(l, name, types.MethodType(ns[name], l))

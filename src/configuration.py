@@ -1,4 +1,5 @@
 
+import console
 import json
 import os
 import platform
@@ -35,10 +36,10 @@ class ConfigurationManager:
                 with open(self.configuration_file, 'r', encoding='utf-8') as f:
                     self.config_data = json.load(f)
             except (json.JSONDecodeError, IOError) as e:
-                print(f"[-] Config parse error: {e}. Falling back to baseline defaults.")
+                console.warn(f"[-] Config parse error: {e}. Falling back to baseline defaults.")
                 self.config_data = default_config_data.copy()
         else:
-            print(f"[+] Creating fresh configuration profile at: {self.configuration_file}")
+            console.debug("app", f"[+] Creating fresh configuration profile at: {self.configuration_file}")
             self.config_data = default_config_data.copy()
             self.saveConfig()
 
@@ -49,7 +50,7 @@ class ConfigurationManager:
                 with open(self.configuration_file, 'w', encoding='utf-8') as config_file:
                     json.dump(self.config_data, config_file, indent=4, sort_keys=True)
             except IOError as e:
-                print(f"[-] Critical Error writing configuration profile to disk: {e}")
+                console.warn(f"[-] Critical Error writing configuration profile to disk: {e}")
 
     def register_observer(self, configParameter, observerMethod):
         if self.observers.get(configParameter) is not None:
@@ -123,7 +124,7 @@ class ConfigurationManager:
             return baud
         if not getattr(self, "_baud_warned", False):
             self._baud_warned = True
-            print(f"[app] Rig Baud {value!r} in settings.json is not one the app works at "
+            console.warn(f"[app] Rig Baud {value!r} in settings.json is not one the app works at "
                   f"({', '.join(map(str, self.RIG_BAUDS))}); using 57600")
         return 57600
 

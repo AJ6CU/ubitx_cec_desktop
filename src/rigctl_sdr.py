@@ -18,6 +18,7 @@ old value read back meanwhile is not taken as the operator turning the SDR
 All conversation goes through RigctlClient, which keeps each command with its
 own reply -- see rigctl_client.py for why that needs doing.
 """
+import console
 import os
 import socket
 import time
@@ -49,7 +50,9 @@ VFO_SETTLE_SECONDS = 3.0
 
 # UBITX_SDR_TRACE=1 in the environment: every command sent, and every change
 # the poll reports as made in the SDR, printed -- for finding who moved what.
-TRACE = os.environ.get("UBITX_SDR_TRACE") == "1"
+# FIX (2026-11-30): now one of console's topics -- UBITX_DEBUG=trace, or the
+# old UBITX_SDR_TRACE=1.
+TRACE = console.on("trace")
 
 # FIX: THE SAMPLED SPAN over rigctl -- Hamlib's SPECTRUM_SPAN level, which
 # SDRoxide Brown (#479) maps to its decimation: a width is asked for, the
@@ -508,13 +511,13 @@ class RigctlSDR:
                 # FIX (2026-11-10): SAID, once -- a query is not a command, so
                 # the trace never showed it (Mark could not see it was asked).
                 if self._span_list:
-                    print("[sdr] spans from \\dump_caps: "
+                    console.debug("sdr", "[sdr] spans from \\dump_caps: "
                           # FIX (2026-11-29): s / 1000, not s // 1000 -- an
                           # RSP at 2 MS/s offers 62500 Hz, logged as "62 kHz"
                           + ", ".join(f"{s / 1000:g} kHz" if s < 1_000_000
                                       else f"{s / 1e6:g} MHz" for s in self._span_list))
                 else:
-                    print("[sdr] no spans listed in \\dump_caps -- the span slider "
+                    console.debug("sdr", "[sdr] no spans listed in \\dump_caps -- the span slider "
                           "steps by powers of two from the SDR's span")
 
         # FIX (2026-11-06): discover VFO A/B -- see VFO_AB.
@@ -682,7 +685,7 @@ class RigctlSDR:
         """
         if VFO_AB in self.capabilities:
             self.capabilities = self.capabilities - {VFO_AB}   # a frozenset
-            print(f"[sdr] {refused!r} refused -- following the rig on one VFO")
+            console.warn(f"[sdr] {refused!r} refused -- following the rig on one VFO")
 
     def set_vfo_frequency(self, which, hz):
         """FIX (2026-11-06): sets the frequency of VFO `which` without selecting it."""
@@ -777,11 +780,11 @@ class RigctlSDR:
 
     def _say_new_rate(self):
         if self._span_list:
-            print("[sdr] the SDR's rate changed; spans from \\dump_caps: "
+            console.debug("sdr", "[sdr] the SDR's rate changed; spans from \\dump_caps: "
                   + ", ".join(f"{s / 1000:g} kHz" if s < 1_000_000
                               else f"{s / 1e6:g} MHz" for s in self._span_list))
         else:
-            print("[sdr] the SDR's rate changed; the span slider steps by "
+            console.debug("sdr", "[sdr] the SDR's rate changed; the span slider steps by "
                   "powers of two from its new span")
 
     def _take_span(self, span):
@@ -1056,11 +1059,11 @@ class RigctlSDR:
             sock.bind(("127.0.0.1", port))
             sock.setblocking(False)
         except OSError as err:
-            print(f"[sdr] cannot listen for {self.profile.name}'s decoded CW on "
+            console.warn(f"[sdr] cannot listen for {self.profile.name}'s decoded CW on "
                   f"127.0.0.1:{port} -- {err} (is something else using the port?)")
             return False
         self._decoder_socket = sock
-        print(f"[sdr] listening for {self.profile.name}'s decoded CW on 127.0.0.1:{port}")
+        console.debug("sdr", f"[sdr] listening for {self.profile.name}'s decoded CW on 127.0.0.1:{port}")
         return True
 
     def _close_decoder_socket(self):
@@ -1240,13 +1243,13 @@ class RigctlSDR:
             # Not back in time: the mode wanted again, rather than what is
             # read being believed -- believing it sent the other mode to the
             # rig.
-            print(f"[sdr] {self.profile.name} not back from a filter change "
+            console.warn(f"[sdr] {self.profile.name} not back from a filter change "
                   f"(reads {mode} {width}) -- sending {hop['mode']} {hop['width']} again")
             self._command(f"M {hop['mode']} {hop['width']}")
             hop["until"], hop["retries"] = now + self._hop_window(), hop["retries"] - 1
             return None, None, True
         elif now > hop["until"]:
-            print(f"[sdr] {self.profile.name} did not come back from a filter change "
+            console.warn(f"[sdr] {self.profile.name} did not come back from a filter change "
                   f"-- it reads {mode} {width}")
             done = True
         else:
@@ -1327,7 +1330,7 @@ class RigctlSDR:
         try:
             ok = self._client.command(text).ok
             if TRACE:
-                print(f"[sdr] -> {text}  {'ok' if ok else 'REFUSED'}")
+                console.debug("trace", f"[sdr] -> {text}  {'ok' if ok else 'REFUSED'}")
             return ok
         except ConnectionLost:
             self._lost()
@@ -1380,7 +1383,7 @@ class RigctlSDR:
                     # the operator's choice, which would toggle the rig.
                     self._vfo_check_after = False
                     if named != self.active_vfo:
-                        print(f"[sdr] the SDR is on VFO {named.upper()}, not "
+                        console.debug("sdr", f"[sdr] the SDR is on VFO {named.upper()}, not "
                               f"{self.active_vfo.upper()} as sent -- sending it again")
                         self.set_vfo(self.active_vfo)
                         holding = True
@@ -1506,7 +1509,7 @@ class RigctlSDR:
                 self._rf_next_try = time.monotonic() + self.RF_RETRY_SECONDS
                 if self._try_rf_gain():
                     self.capabilities = frozenset(self.capabilities | {RF_GAIN})
-                    print("[sdr] the SDR's RF gain answers now -- the knob is on")
+                    console.debug("sdr", "[sdr] the SDR's RF gain answers now -- the knob is on")
                     self._call(self.on_rf_gain)
             if RF_GAIN in self.capabilities and not hopping:
                 reply = self._client.query("l RF")
@@ -1586,12 +1589,12 @@ class RigctlSDR:
     @staticmethod
     def _call(callback, *args, quiet=False):
         if TRACE and args and not quiet:
-            print(f"[sdr] <- changed in the SDR: {args[0]!r}")
+            console.debug("trace", f"[sdr] <- changed in the SDR: {args[0]!r}")
         if callable(callback):
             try:
                 f = callback(*args)
                 if f is not None:
                     return f
             except Exception as err:
-                print(f"[sdr] a callback failed: {err}")
+                console.warn(f"[sdr] a callback failed: {err}")
         return

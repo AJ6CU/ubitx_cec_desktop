@@ -51,7 +51,7 @@ def link():
     l.sendCommandToMCU = lambda b: sent.append(bytes(b))
     l.root = types.SimpleNamespace(after=lambda ms, f: later.append(f))
     l.Freq_Encode = lambda f: (int(f) & 0xFFFFFFFF).to_bytes(4, "little")
-    ns = {"print": lambda *a, **k: None, **consts}
+    ns = {"print": lambda *a, **k: None, "console": __import__("types").SimpleNamespace(debug=lambda *a, **k: None, warn=lambda *a, **k: None, warn_burst=lambda *a, **k: None, on=lambda t: False), **consts}
     bind(l, lsrc, lfound, ns)
     return l, model, sent, later
 

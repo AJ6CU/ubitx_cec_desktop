@@ -39,6 +39,7 @@ BLOCKING, ON THE INTERFACE THREAD, like RigctlClient: every request has
 REPLY_TIMEOUT, and a refused connection fails at once. The worst case is a
 hung SDRangel, which is RigctlClient's worst case too.
 """
+import console
 import json
 import math
 import socket
@@ -369,7 +370,7 @@ class RestClient:
         except urllib.error.HTTPError as err:
             # It answered, and refused. Said, because a refused PATCH is how
             # a wrong guess about SDRangel's JSON would show itself.
-            print(f"[sdr] SDRangel refused {request.get_method()} "
+            console.warn(f"[sdr] SDRangel refused {request.get_method()} "
                   f"{request.full_url}: {err.code} {err.reason}")
             return None
         except urllib.error.URLError as err:
@@ -606,7 +607,7 @@ class RestSDR:
         # bugs it no longer has are left off -- see _fixed().
         text = (self._client.info or {}).get("version")
         self.sdrangel_version = sdr_controls.parse_version(text)
-        print(f"[sdr] SDRangel {text or '(version not given)'}"
+        console.debug("sdr", f"[sdr] SDRangel {text or '(version not given)'}"
               + ("" if self._stale_passband_possible() else
                  "; its WDSP passband is read and written as SDRangel's own"))
         # FIX: forgotten, so discovery reads it afresh -- see discover().
@@ -643,7 +644,7 @@ class RestSDR:
             # attempt normally finds them.
             if not self._nothing_said:
                 self._nothing_said = True
-                print("[sdr] SDRangel is answering, but has no receiving device "
+                console.warn("[sdr] SDRangel is answering, but has no receiving device "
                       "set with a channel in it yet -- still loading, or it "
                       "needs a demodulator (SSB). Waiting for one.")
             return False
@@ -652,7 +653,7 @@ class RestSDR:
         device = client.get(f"/deviceset/{set_index}/device/settings")
         hw_key = _settings_key(device)
         if hw_key is None:
-            print(f"[sdr] SDRangel's device settings for device set {set_index} "
+            console.warn(f"[sdr] SDRangel's device settings for device set {set_index} "
                   f"are not in a shape this recognises")
             return False
 
@@ -660,7 +661,7 @@ class RestSDR:
         channel = client.get(path)
         channel_key = _settings_key(channel)
         if channel_key is None:
-            print(f"[sdr] SDRangel's settings for channel {channel_index} are not "
+            console.warn(f"[sdr] SDRangel's settings for channel {channel_index} are not "
                   f"in a shape this recognises")
             return False
 
@@ -672,7 +673,7 @@ class RestSDR:
         # plausible and wrong.
         settings = channel[channel_key]
         if settings.get("inputFrequencyOffset") != offset:
-            print(f"[sdr] SDRangel's channel offset reads {offset} Hz in the "
+            console.warn(f"[sdr] SDRangel's channel offset reads {offset} Hz in the "
                   f"device-set list but {settings.get('inputFrequencyOffset')} Hz "
                   f"in its settings; not connecting until that is understood")
             return False
@@ -684,11 +685,11 @@ class RestSDR:
         if isinstance(rate, int) and isinstance(decimation, int):
             expected = rate // (2 ** decimation)
             if expected != band:
-                print(f"[sdr] note: SDRangel reports a {band} Hz band, but "
+                console.debug("sdr", f"[sdr] note: SDRangel reports a {band} Hz band, but "
                       f"{rate} / 2^{decimation} is {expected} Hz; using {band}")
 
         if (set_index, channel_index) != (self._set_index, self._channel_index):
-            print(f"[sdr] driving SDRangel device set {set_index} "
+            console.debug("sdr", f"[sdr] driving SDRangel device set {set_index} "
                   f"({device.get('deviceHwType')}), channel {channel_index} "
                   f"({channel_type}); the sampled band is {band} Hz wide")
         # A different kind of demodulator has different functions: what was
@@ -741,9 +742,9 @@ class RestSDR:
         if where != self._signal_said:
             self._signal_said = where
             if where:
-                print(f"[sdr] S-meter from {where}")
+                console.debug("sdr", f"[sdr] S-meter from {where}")
             else:
-                print(f"[sdr] no S-meter: {channel_type}'s own report cannot be "
+                console.warn(f"[sdr] no S-meter: {channel_type}'s own report cannot be "
                       f"read safely -- add a Channel Power channel to device set "
                       f"{set_index} in SDRangel for one")
         # VOLUME and MUTE: fields of the channel's own settings, already read
@@ -865,7 +866,7 @@ class RestSDR:
 
             now = (self._client.get(f"{base}/settings") or {}).get(key) or {}
             udp_ok = bool(udp) and now.get("udpEnabled") in (1, True) and now.get("udpPort") == port
-            print(f"[sdr] CW decoder: UDP to 127.0.0.1:{port} "
+            console.debug("sdr", f"[sdr] CW decoder: UDP to 127.0.0.1:{port} "
                   f"{'on' if udp_ok else 'NOT on -- reads back ' + repr({k: now.get(k) for k in ('udpEnabled', 'udpPort')})}; "
                   f"source device set {self._set_index} channel {self._channel_index} "
                   f"({self._channel_type}) {'chosen' if source else 'NOT chosen'}; "
@@ -970,9 +971,9 @@ class RestSDR:
             self._lost()
             return False
         if not ok:
-            print("[sdr] SDRangel's device did not start")
+            console.warn("[sdr] SDRangel's device did not start")
             return False
-        print("[sdr] asked SDRangel's device to start")
+        console.debug("sdr", "[sdr] asked SDRangel's device to start")
         self.root.after(self.START_CHECK_MS, self._report_start)
         return True
 
@@ -982,9 +983,9 @@ class RestSDR:
             return
         state = self.device_state()
         if state == "running":
-            print("[sdr] SDRangel's device is running")
+            console.debug("sdr", "[sdr] SDRangel's device is running")
         else:
-            print(f"[sdr] SDRangel's device did not come up (state {state!r}) -- "
+            console.warn(f"[sdr] SDRangel's device did not come up (state {state!r}) -- "
                   f"is another program holding the dongle?")
 
     def stop(self):
@@ -998,7 +999,7 @@ class RestSDR:
         except ConnectionLost:
             self._lost()
             return False
-        print(f"[sdr] SDRangel's device {'stopped' if ok else 'did not stop'}")
+        console.debug("sdr", f"[sdr] SDRangel's device {'stopped' if ok else 'did not stop'}")
         return ok
 
     # ------------------------------------------------------------------
@@ -1228,7 +1229,7 @@ class RestSDR:
             low, high = CW_PEAK_RANGE
             peak = max(low, min(high, pitch))
             if peak != pitch and not self._peak_clamp_said:
-                print(f"[sdr] the rig's CW tone of {pitch} Hz is outside the WDSP "
+                console.warn(f"[sdr] the rig's CW tone of {pitch} Hz is outside the WDSP "
                       f"peaking filter's {low}-{high} Hz; peaking at {peak}")
                 self._peak_clamp_said = True
             rit = (-pitch if mode == "CWU" else pitch) if self.CW_RIT else 0
@@ -1362,12 +1363,12 @@ class RestSDR:
             self._passband_check = None
             return False
         if tries < PASSBAND_RETRIES:
-            print(f"[sdr] SDRangel holds high cut {held[0]}, low cut {held[1]} "
+            console.debug("sdr", f"[sdr] SDRangel holds high cut {held[0]}, low cut {held[1]} "
                   f"after being sent {wanted[0]}, {wanted[1]} for {mode}; "
                   f"sending it again")
             self._write_passband(mode, width, tries + 1)
             return True
-        print(f"[sdr] SDRangel will not hold high cut {wanted[0]}, low cut "
+        console.warn(f"[sdr] SDRangel will not hold high cut {wanted[0]}, low cut "
               f"{wanted[1]} for {mode}; it keeps {held[0]}, {held[1]}")
         self._passband_check = None
         # Adopted as SDRangel's, silently: reporting it would move the rig
@@ -1711,7 +1712,7 @@ class RestSDR:
         located = _locate(self._client.get("/devicesets"))
         if located is None:
             if not self._missing_said:
-                print("[sdr] SDRangel's demodulator has gone; waiting for one")
+                console.warn("[sdr] SDRangel's demodulator has gone; waiting for one")
                 self._missing_said = True
             return
         set_index, channel_index, _, centre, offset, band, meter = located
@@ -1736,7 +1737,7 @@ class RestSDR:
                 and self._wanted is not None):
             if hz != self._wanted:
                 if not self._settling_said:
-                    print(f"[sdr] SDRangel moved to {hz} while still starting; "
+                    console.debug("sdr", f"[sdr] SDRangel moved to {hz} while still starting; "
                           f"sending the rig's {self._wanted} again")
                     self._settling_said = True
                 self.set_frequency(self._wanted)
@@ -1847,4 +1848,4 @@ class RestSDR:
             try:
                 callback(*args)
             except Exception as err:
-                print(f"[sdr] a callback failed: {err}")
+                console.warn(f"[sdr] a callback failed: {err}")

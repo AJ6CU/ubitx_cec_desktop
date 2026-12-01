@@ -1217,7 +1217,12 @@ but could not repeat it -- most likely the click landed on the knob.)
   packaging/build_wheel.py.
 * *Help*: Operate says scrolling over a digit tunes by it.
 
-**Console output under a switch (Mark, 2026-11-19).** *Open, before 1.0.*
+**Console output under a switch (Mark, 2026-11-19).** *DONE 2026-11-30: src/console.py.
+Warnings (console.warn) always; detail (console.debug(topic, ...)) by topic --
+rig, sdr, trace, timing, app, all -- from UBITX_DEBUG=rig,sdr or --debug; the
+old UBITX_SDR_TRACE / UBITX_RIG_TIMING still work. The radio's unreadable
+messages: the first three of a burst in full, then one line (warn_burst). In
+the help's "Seeing what uBITX CEC Desktop is doing".*
 About 300 `print()` calls write to the console all the time, most of them in
 ubitx_link.py (188), then sdr_link.py (36), ubitx_cec_desktop.py (26),
 rest_sdr.py (22) and rigctl_sdr.py (11). Two environment switches already

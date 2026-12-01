@@ -40,7 +40,7 @@ def link():
                                    after_cancel=lambda t: None)
     ns = {"EEPROM": EEPROM, "CHANNEL_WRITE_TIMEOUT_MS": 1500, "CHANNEL_READ_TIMEOUT_MS": 800,
           "CHANNEL_READ_RETRIES": 2, "CHANNEL_READ_PACE_MS": 50, "STEP_SETTLE_MS": 150,
-          "print": lambda *a, **k: None, "uBITX_Link": types.SimpleNamespace(**consts)}
+          "print": lambda *a, **k: None, "console": __import__("types").SimpleNamespace(debug=lambda *a, **k: None, warn=lambda *a, **k: None, warn_burst=lambda *a, **k: None, on=lambda t: False), "uBITX_Link": types.SimpleNamespace(**consts)}
     for name, node in fns.items():
         exec(textwrap.dedent(ast.get_source_segment(lsrc, node)), ns)
         static = any(getattr(d, "id", "") == "staticmethod" for d in node.decorator_list)

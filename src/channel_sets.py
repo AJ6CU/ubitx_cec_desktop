@@ -56,6 +56,7 @@ are made by hand, a few a minute at most, so saving each one costs nothing and
 means nothing is ever lost to a crash or a forgotten save.
 """
 
+import console
 import json
 import os
 import shutil
@@ -172,10 +173,10 @@ class ChannelSets:
                 kept = f"{self.path}.damaged-{time.strftime('%Y%m%d-%H%M%S')}"
                 try:
                     os.replace(self.path, kept)
-                    print(f"[channels] {self.path} could not be read ({err}); "
+                    console.warn(f"[channels] {self.path} could not be read ({err}); "
                           f"kept it as {kept} and took the sets from the settings file")
                 except OSError:
-                    print(f"[channels] {self.path} could not be read ({err}), "
+                    console.warn(f"[channels] {self.path} could not be read ({err}), "
                           f"nor moved aside; its sets are not loaded")
                 self._sets = {}
                 return
@@ -235,7 +236,7 @@ class ChannelSets:
             with open(path or STARTER_PATH, "r", encoding="utf-8") as handle:
                 starter = self._from_registry(json.load(handle).get("sets", {}))
         except (OSError, ValueError, AttributeError) as err:
-            print(f"[channels] no starter sets ({err})")
+            console.debug("app", f"[channels] no starter sets ({err})")
             return []
         added = [name for name in starter if name not in self._sets]
         for name in added:
@@ -364,7 +365,7 @@ class ChannelSets:
         try:
             shutil.copy2(self.path, self.backup_path)
         except OSError as err:
-            print(f"[channels] could not back up {self.path}: {err}")
+            console.warn(f"[channels] could not back up {self.path}: {err}")
 
     def save(self):
         """
@@ -389,4 +390,4 @@ class ChannelSets:
                 os.fsync(handle.fileno())
             os.replace(temporary, self.path)
         except OSError as err:
-            print(f"[channels] could not save {self.path}: {err}")
+            console.warn(f"[channels] could not save {self.path}: {err}")

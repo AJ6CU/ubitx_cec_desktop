@@ -1,3 +1,4 @@
+import console
 import os
 from time import sleep, monotonic
 from timeit import default_timer as timer
@@ -12,7 +13,20 @@ MODES = ("DFT", "ERR", "LSB", "USB", "CWL", "CWU")
 # the reboot command each step of the start-up arrives -- the first byte, and
 # every report -- to find where the ~5 s between connecting and the values
 # goes, when the rig itself is up in about 2 s from power on.
-RIG_TIMING = os.environ.get("UBITX_RIG_TIMING") == "1"
+# FIX (2026-11-30): now one of console's topics -- UBITX_DEBUG=timing, or the
+# old UBITX_RIG_TIMING=1.
+RIG_TIMING = console.on("timing")
+
+# FIX (2026-11-30): A MESSAGE FROM THE RADIO THAT CAN'T BE READ -- always
+# worth seeing (a bad cable, a wrong speed, something else on the line), but
+# a bad line sends dozens a second, so the first few of a burst are printed
+# in full and one line says the rest are not shown. See console.warn_burst.
+def _unreadable(why, buffer):
+    console.warn_burst("rig-unreadable",
+                       "[rig] more messages from the radio can't be read -- "
+                       "check the cable and the speed",
+                       f"[rig] can't read a message from the radio ({why}): {buffer!r}")
+
 
 # How long a borrow-write-return step waits for its confirmation before the
 # sequence is abandoned. Generous: the rig is effectively synchronous and
@@ -365,7 +379,7 @@ class uBITX_Link:
             self._port = radio_link.port
             self._model = radio_link._model
             self._schedule = radio_link.schedule
-            print("inner class init", self._port, self._model, self._schedule)
+            console.debug("rig", "inner class init", self._port, self._model, self._schedule)
 
             # A FRAME CAN SPAN TWO PASSES. These used to be locals of
             # _reader(), so a report half-received when a pass ended was
@@ -414,19 +428,19 @@ class uBITX_Link:
 
                 if RIG_TIMING and not getattr(self._radio_link, "_t_first_byte", None):
                     self._radio_link._t_first_byte = monotonic()
-                    print(f"[rig timing] first byte {in_byte!r} at "
+                    console.debug("timing", f"[rig timing] first byte {in_byte!r} at "
                           f"+{self._radio_link._since_reboot():.2f} s")
 
                 if in_byte == b'\x00' and not self._buffer:
                     self._zero_run += 1
                     if self._zero_run == READER_ZERO_RUN:
-                        print("[rig] the line from the rig is being held low -- "
+                        console.warn("[rig] the line from the rig is being held low -- "
                               "a steady stream of zero bytes. Is the rig switched "
                               "on? Is a USB-to-TTL adapter on its TX line?")
                     continue
                 if self._zero_run:
                     if self._zero_run >= READER_ZERO_RUN:
-                        print(f"[rig] the line came back after {self._zero_run} zero bytes")
+                        console.warn(f"[rig] the line came back after {self._zero_run} zero bytes")
                     self._zero_run = 0
 
                 if not self._buffer and in_byte != b'p':
@@ -449,20 +463,20 @@ class uBITX_Link:
 
                 if len(self._buffer) > READER_MAX_FRAME:
                     text = b''.join(self._buffer).decode(errors='replace')
-                    print(f"[rig] dropped a report that never ended: {text[:40]!r}...")
+                    console.warn(f"[rig] dropped a report that never ended: {text[:40]!r}...")
                     # FIX (2026-11-06): and in hex, as for skipped bytes.
-                    print(f"[rig]   as sent: {b''.join(self._buffer).hex(' ')}")
+                    console.warn(f"[rig]   as sent: {b''.join(self._buffer).hex(' ')}")
                     self._buffer.clear()
                     self._ff_count = 0
 
             if skipped:
                 text = b''.join(skipped).decode(errors='replace')
-                print(f"[rig] skipped {len(skipped)} bytes before a report: {text!r}")
+                console.debug("rig", f"[rig] skipped {len(skipped)} bytes before a report: {text!r}")
                 # FIX (2026-11-06): THE SAME BYTES IN HEX, 0xff included -- the
                 # text above leaves the terminators out, so it cannot say
                 # whether reports ran together or each ended properly.
                 raw = b''.join(skipped_raw)
-                print(f"[rig]   as sent ({len(raw)} bytes): {raw[:96].hex(' ')}"
+                console.debug("rig", f"[rig]   as sent ({len(raw)} bytes): {raw[:96].hex(' ')}"
                       f"{' ...' if len(raw) > 96 else ''}")
 
             try:
@@ -483,7 +497,7 @@ class uBITX_Link:
             self._repeats[code] = (start, count)
             if count >= READER_REPEAT_WARNING:
                 self._repeat_said = True
-                print(f"[rig] the rig has sent \"{code}\" {count} times in "
+                console.warn(f"[rig] the rig has sent \"{code}\" {count} times in "
                       f"{now - start:.1f} s without being asked. Something is "
                       f"feeding its serial input -- a USB-to-TTL adapter on its "
                       f"TX/RX lines will do this. Unplug it, or connect only its "
@@ -492,7 +506,7 @@ class uBITX_Link:
         def _process_radio_command(self, buffer):
             command = buffer[3] + buffer[4]
             if RIG_TIMING:
-                print(f"[rig timing] +{self._radio_link._since_reboot():.2f} s  {command}")
+                console.debug("timing", f"[rig timing] +{self._radio_link._since_reboot():.2f} s  {command}")
             # Every report passes here, so this is where "we have seen one"
             # belongs -- see uBITX_Link.check_expected_reports().
             self._radio_link.seen_reports.add(command)
@@ -535,24 +549,24 @@ class uBITX_Link:
         def _validate_key(self, command, buffer):
             validate_flag = False
             if len(command) != 2:
-                print("invalid command", command)
+                _unreadable("not a command", buffer)
             elif len(buffer) == 0:
-                print("empty buffer", buffer)
+                _unreadable("empty", buffer)
             elif command.isalnum() == False:
-                print("invalid command", command)
+                _unreadable("not a command", buffer)
             elif buffer[0] != 'p' or buffer[1] != 'm':
-                print("invalid command - doesnt start pm", command)
+                _unreadable("does not start with pm", buffer)
             elif buffer[2] != '.' or buffer[5] != '.':
-                print("invalid command - periods in wrong place ")
+                _unreadable("periods in the wrong place", buffer)
             elif ((buffer[6] != 'v') or (buffer[7] != 'a') or (buffer[8] != 'l')) and (
                     (buffer[6] != 't') or (buffer[7] != 'x') or (buffer[8] != 't')):
-                print("invalid command - not txt or val")
+                _unreadable("neither txt nor val", buffer)
             elif buffer[9] != '=':
-                print("invalid command format, no =")
+                _unreadable("no =", buffer)
             elif len(self._extract_value(buffer, 10, len(buffer) - 3)) < 1:
-                print("invalid value format, empty")
+                _unreadable("no value", buffer)
             elif 'val' in self._extract_value(buffer, 10, len(buffer) - 3):
-                print("invalid value format, looks like val")
+                _unreadable("the value looks like val", buffer)
             else:
                 validate_flag = True
             #
@@ -567,8 +581,7 @@ class uBITX_Link:
             # print(command, buffer)
 
             if self._validate_key(command, buffer) == False:
-                print(buffer)
-                return
+                return          # FIX (2026-11-30): already said -- see _unreadable
             match command:
                 case "v1":
                     self.v1_UX_Set_Tuning_Preset_1(buffer)
@@ -669,8 +682,7 @@ class uBITX_Link:
                 case "xt":
                     self.sp_UX_DSP_Spectrum_Values(buffer)
                 case _:
-                    print("Command not recognized=", buffer, "*")
-                    print("command:", command, "*", sep="*")
+                    _unreadable(f"command {command!r} not known", buffer)
 
         #   MCU Commands
         #########################################################################################
@@ -683,7 +695,7 @@ class uBITX_Link:
 
         def v1_UX_Set_Tuning_Preset_1(self, buffer):
             value = self._extract_value(buffer, 10, len(buffer) - 3)
-            print("Tuning Preset 1: ", value)
+            console.debug("rig", "Tuning Preset 1: ", value)
             self._model.tuning_presets[0] = int(value)
             # self.theVFO_Object.setTuningPreset(1, value)
 
@@ -692,7 +704,7 @@ class uBITX_Link:
         #
         def v2_UX_Set_Tuning_Preset_2(self, buffer):
             value = self._extract_value(buffer, 10, len(buffer) - 3)
-            print("Tuning Preset 2: ", value)
+            console.debug("rig", "Tuning Preset 2: ", value)
             self._model.tuning_presets[1] = int(value)
             # self.theVFO_Object.setTuningPreset(2, value)
 
@@ -701,7 +713,7 @@ class uBITX_Link:
         #
         def v3_UX_Set_Tuning_Preset_3(self, buffer):
             value = self._extract_value(buffer, 10, len(buffer) - 3)
-            print("Tuning Preset 3: ", value)
+            console.debug("rig", "Tuning Preset 3: ", value)
             self._model.tuning_presets[2] = int(value)
             # self.theVFO_Object.setTuningPreset(3, value)
 
@@ -710,7 +722,7 @@ class uBITX_Link:
         #
         def v4_UX_Set_Tuning_Preset_4(self, buffer):
             value = self._extract_value(buffer, 10, len(buffer) - 3)
-            print("Tuning Preset 4: ", value)
+            console.debug("rig", "Tuning Preset 4: ", value)
             self._model.tuning_presets[3] = int(value)
             # self.theVFO_Object.setTuningPreset(4, value)
 
@@ -719,7 +731,7 @@ class uBITX_Link:
         #
         def v5_UX_Set_Tuning_Preset_5(self, buffer):
             value = self._extract_value(buffer, 10, len(buffer) - 3)
-            print("Tuning Preset 5: ", value)
+            console.debug("rig", "Tuning Preset 5: ", value)
             self._model.tuning_presets[4] = int(value)
             # self.theVFO_Object.setTuningPreset(5, value)
 
@@ -729,7 +741,7 @@ class uBITX_Link:
         def cn_UX_Set_Active_Tuning_Preset(self, buffer):
 
             value = self._extract_value(buffer, 10, len(buffer) - 3)
-            print("Active Tuning Preset: ", value)
+            console.debug("rig", "Active Tuning Preset: ", value)
             # Decides the rounding granularity, so anything comparing a
             # confirmation against a request needs it.
             self._model.active_tuning_preset = int(value)
@@ -740,7 +752,7 @@ class uBITX_Link:
         #
         def ch_UX_Set_CW_TX_OFFSET(self, buffer):
             value = self._extract_value(buffer, 10, len(buffer) - 3)
-            print("CW TX OFFSET: ", value)
+            console.debug("rig", "CW TX OFFSET: ", value)
             #
             #   The following provides the ability to override the EEPROM value as a setting config
             #
@@ -758,7 +770,7 @@ class uBITX_Link:
         #
         def vh_UX_Set_CW_Tweak(self, buffer):
             value = self._extract_value(buffer, 10, len(buffer) - 3)
-            print("CW Tweak: ", value)
+            console.debug("rig", "CW Tweak: ", value)
             # Part of the CW transmit offset -- see RadioModel.cw_tx_offset.
             # Discarded until now; harmless while the rig reports 0, wrong the
             # moment an operator trims it.
@@ -772,7 +784,7 @@ class uBITX_Link:
         #
         def voGet(self, buffer):
             value = self._extract_value(buffer, 10, len(buffer) - 3)
-            print("v0Get: ", value)
+            console.debug("rig", "v0Get: ", value)
 
         def cp_UX_S_Meter_Value(self, buffer):
             value = self._extract_value(buffer, 10, len(buffer) - 3)
@@ -804,7 +816,7 @@ class uBITX_Link:
         #
         def al_UX_S_Meter_Value(self, buffer):
             value = self._extract_value(buffer, 6, len(buffer) - 3)
-            print("al_UX_S_Meter_Value: ", value)
+            console.debug("rig", "al_UX_S_Meter_Value: ", value)
             # if value.isnumeric():
             #     print("correcting for mal formed s-meter commend", buffer, "setting s-meter to", value)
             #     self.s_meter_Progressbar_VAR.set(int(value))
@@ -817,7 +829,7 @@ class uBITX_Link:
         #
         def vm_UX_PW_SWR_Level(self, buffer):
             value = self._extract_value(buffer, 10, len(buffer) - 3)
-            print("vm_UX_PW_SWR_Level: ", value)
+            console.debug("rig", "vm_UX_PW_SWR_Level: ", value)
             # if gv.config.get_PWR_SWR_Switch() == "True":
             #     value = self._extract_value(buffer, 10, len(buffer) - 3)
             #     adjustedValue = int(value) / 100
@@ -846,11 +858,11 @@ class uBITX_Link:
             #
 
             self.vv_Command_Buffer = self._extract_value(buffer, 10, len(buffer) - 3)
-            print("Received VV data", self.vv_Command_Buffer, "len=", len(self.vv_Command_Buffer))
+            console.debug("rig", "Received VV data", self.vv_Command_Buffer, "len=", len(self.vv_Command_Buffer))
 
         def vg_UX_DSP_Flag(self, buffer):
             commandType = self._extract_value(buffer, 10, len(buffer) - 3)
-            print("vg_UX_DSP_Flag Received:", commandType)
+            console.debug("rig", "vg_UX_DSP_Flag Received:", commandType)
             #
             #   Dsp data is weird. You get a "vv" command with the data followed by a "vg" with
             #   the command to send the "vv" buffer that you received previously.
@@ -859,12 +871,12 @@ class uBITX_Link:
 
         def sb_UX_CW_Decoded_Characters(self, buffer):
             value = self._extract_value(buffer, 10, len(buffer) - 3)
-            print("Decoded CW Characters", buffer)
+            console.debug("rig", "Decoded CW Characters", buffer)
             # self.consumerDSPdata.process_CWDecoded_Data(value)
 
         def sp_UX_DSP_Spectrum_Values(self, buffer):
             value = self._extract_value(buffer, 6, len(buffer) - 3)
-            print("sp_UX_DSP_Spectrum_Values: ", value)
+            console.debug("rig", "sp_UX_DSP_Spectrum_Values: ", value)
             # if buffer[3] == "x" and buffer[4] == "t":  # error catch for malformed spectrum responses
             #     value = self._extract_value(buffer, 6, len(buffer) - 3)
             #     # print("fixing malformed p., value =", value)
@@ -986,7 +998,7 @@ class uBITX_Link:
         #
         def ct_UX_RX_TX_Mode(self, buffer):
             value = self._extract_value(buffer, 10, len(buffer) - 3)
-            print("ct_UX_RX_TX_Mode: ", value)
+            console.debug("rig", "ct_UX_RX_TX_Mode: ", value)
             # Carries its state, unlike the toggles above: the code this
             # replaces tested `value == "1"` rather than flipping a flag.
             self._model.transmitting = (str(value).strip() == "1")
@@ -1026,21 +1038,21 @@ class uBITX_Link:
         #
         def vpGet(self, buffer):
             value = self._extract_value(buffer, 10, len(buffer) - 3)
-            print("vp get called:", "buffer =", buffer)
+            console.debug("rig", "vp get called:", "buffer =", buffer)
 
         #
         #   The "vq" command is referred to as display option 2 in EEPROM
         #
         def vqGet(self, buffer):
             value = self._extract_value(buffer, 10, len(buffer) - 3)
-            print("vq get called: buffer=", buffer)
+            console.debug("rig", "vq get called: buffer=", buffer)
 
         #
         #   The "sv" command is stores the text of the firmware version
         #
         def sv_UX_Set_SW_Version(self, buffer):
             value = self._extract_value(buffer, 10, len(buffer) - 3)
-            print("sv_UX_Set_SW_Version: ", value)
+            console.debug("rig", "sv_UX_Set_SW_Version: ", value)
             self._model.set_firmware(str(value).strip())
             # self.theVFO_Object.setFirmwareVersion(value)
 
@@ -1049,7 +1061,7 @@ class uBITX_Link:
         #
         def sc_UX_Set_User_Callsign(self, buffer):
             value = self._extract_value(buffer, 10, len(buffer) - 3)
-            print("sc_UX_Set_User_Callsign: ", value)
+            console.debug("rig", "sc_UX_Set_User_Callsign: ", value)
             self._model.set_callsign(str(value).strip())
             # self.theVFO_Object.setCallsign(value)
 
@@ -1058,7 +1070,7 @@ class uBITX_Link:
         #
         def cm_UX_Display_Callsign_Version_Flag(self, buffer):
             value = self._extract_value(buffer, 10, len(buffer) - 3)
-            print("cm_UX_Display_Callsign_Version_Flag: ", value)
+            console.debug("rig", "cm_UX_Display_Callsign_Version_Flag: ", value)
             # if value == "0":
             #     self.theVFO_Object.setFirmwareVersion("")
             #     self.theVFO_Object.setCallsign("")
@@ -1068,7 +1080,7 @@ class uBITX_Link:
         #
         def c0_UX_Toggle_Classic_uBITX_Control(self, buffer):
             value = self._extract_value(buffer, 10, len(buffer) - 3)
-            print("c0_UX_Toggle_Classic_uBITX_Control: ", value)
+            console.debug("rig", "c0_UX_Toggle_Classic_uBITX_Control: ", value)
             # if value == "0":
             #     if self.classic_uBITX_ControlWindowObj != None:
             #         self.classic_uBITX_ControlWindowObj.pack_forget()
@@ -1088,12 +1100,12 @@ class uBITX_Link:
         #
         def s0_UX_Greenbox_Line1(self, buffer):
             value = self._extract_value(buffer, 10, len(buffer) - 3)
-            print("s0_UX_Greenbox_Line1: ", value)
+            console.debug("rig", "s0_UX_Greenbox_Line1: ", value)
             # self.displayLine1Classic_uBITX_Control(value)
 
         def s1_UX_Greenbox_Line2(self, buffer):
             value = self._extract_value(buffer, 10, len(buffer) - 3)
-            print("s1_UX_Greenbox_Line2: ", value)
+            console.debug("rig", "s1_UX_Greenbox_Line2: ", value)
             # self.displayLine2Classic_uBITX_Control(value)
 
         def sh_UX_Get_Memory(self, buffer):
@@ -1202,7 +1214,7 @@ class uBITX_Link:
         def vn_UX_ACK_Memory_Write(self, buffer):
 
             value = self._extract_value(buffer, 10, len(buffer) - 3)
-            print("vn_UX_ACK_Memory_Write: ", value)
+            console.debug("rig", "vn_UX_ACK_Memory_Write: ", value)
             # The value is the ADDRESS that was written -- 358 is 0x166, the
             # CW key type -- so each acknowledgement names its own write, and
             # can be matched to it without counting.
@@ -1223,7 +1235,7 @@ class uBITX_Link:
 
         def cl_UX_Lock_Screen(self, buffer):
             value = self._extract_value(buffer, 10, len(buffer) - 3)
-            print("cl_UX_Lock_Screen: ", value)
+            console.debug("rig", "cl_UX_Lock_Screen: ", value)
             # FIX (2026-11-06): READ, not toggled -- the rig reports the
             # state, 1 locked and 0 unlocked (checked on the rig), as it does
             # for split and RIT. Flipping a flag on every report would invert
@@ -1301,7 +1313,7 @@ class uBITX_Link:
 
         def cj_UX_Speaker_Toggle(self, buffer):
             value = self._extract_value(buffer, 10, len(buffer) - 3)
-            print("cj_UX_Speaker_Toggle: ", value)
+            console.debug("rig", "cj_UX_Speaker_Toggle: ", value)
             # FIX (2026-11-06): READ, not toggled -- the rig reports the
             # state: 1 in SDR mode (its speaker muted), 0 in speaker mode
             # (checked on the rig). Matters most of the three: choosing the
@@ -1354,7 +1366,7 @@ class uBITX_Link:
 
         def cs_UX_SPLIT_Toggle(self, buffer):
             value = self._extract_value(buffer, 10, len(buffer) - 3)
-            print("cs_UX_SPLIT_Toggle: ", value)
+            console.debug("rig", "cs_UX_SPLIT_Toggle: ", value)
             # A TOGGLE, not a state. The code this replaced flipped its own
             # flag and never read `value`, which is the behaviour that worked
             # against the real firmware.
@@ -1383,7 +1395,7 @@ class uBITX_Link:
         #
         def vr_UX_Update_RIT_Freq(self, buffer):
             value = self._extract_value(buffer, 10, len(buffer) - 3)
-            print("vr_UX_Update_RIT_Freq(base freq): ", value)
+            console.debug("rig", "vr_UX_Update_RIT_Freq(base freq): ", value)
             # IGNORED, deliberately.
             #
             # It looks like the rig's record of the RIT base, and for a while
@@ -1402,7 +1414,7 @@ class uBITX_Link:
 
         def cr_UX_RIT_Toggle(self, buffer):
             value = self._extract_value(buffer, 10, len(buffer) - 3)
-            print("cr_UX_RIT_Toggle: ", value)
+            console.debug("rig", "cr_UX_RIT_Toggle: ", value)
             # THE VALUE IS THE STATE -- 1 on, 0 off -- so it is read, not
             # toggled. Confirmed on the rig: turning split on while RIT is
             # on produces
@@ -1461,7 +1473,7 @@ class uBITX_Link:
 
         def vf_UX_ATT_Level(self, buffer):
             value = self._extract_value(buffer, 10, len(buffer) - 3)
-            print("vf_UX_ATT_Level: ", value)
+            console.debug("rig", "vf_UX_ATT_Level: ", value)
             # FIX (2026-11-10): STORED -- the RX tab's ATT shows the rig's.
             # Reported only when it changes (KD8CEC idle_process), 0 = off.
             try:
@@ -1471,13 +1483,13 @@ class uBITX_Link:
 
         def ci_UX_IFS_State_Set(self, buffer):
             value = self._extract_value(buffer, 10, len(buffer) - 3)
-            print("ci_UX_IFS_State_Set: ", value)
+            console.debug("rig", "ci_UX_IFS_State_Set: ", value)
             # FIX (2026-11-10): stored -- IF shift on or off (isIFShift).
             self._model.ifs_on = str(value).strip() not in ("", "0")
 
         def vi_UX_IFS_Level(self, buffer):
             value = self._extract_value(buffer, 10, len(buffer) - 3)
-            print("vi_UX_IFS_Level: ", value)
+            console.debug("rig", "vi_UX_IFS_Level: ", value)
             # FIX (2026-11-10): stored -- the IF shift in Hz, signed. A rig
             # with a shift saved in EEPROM boots with IFS on and reports it.
             try:
@@ -1487,7 +1499,7 @@ class uBITX_Link:
 
         def cx_UX_TX_Stop_Toggle(self, buffer):
             value = int(self._extract_value(buffer, 10, len(buffer) - 3))
-            print("cx_UX_TX_Stop_Toggle: ", value)
+            console.debug("rig", "cx_UX_TX_Stop_Toggle: ", value)
             # FIX (2026-11-06): READ, not toggled -- 1 with transmit off, 0
             # with it back on (checked on the rig).
             self._model.tx_inhibit = value == 1
@@ -1501,9 +1513,9 @@ class uBITX_Link:
             # FIX: an impossible frequency is refused, not recorded -- see
             # _frequency_report. int() on a mangled value used to raise here.
             hz = self._radio_link._frequency_report("p", value)
-            print("set primary return, frequency, ", value, "hz returned", hz)
+            console.debug("rig", "set primary return, frequency, ", value, "hz returned", hz)
             if hz is not None:
-                print("setting model frequency from vc_UX_Set_Primary_VFO_Frequency",hz)
+                console.debug("rig", "setting model frequency from vc_UX_Set_Primary_VFO_Frequency",hz)
                 self._model.set_frequency("p", hz)
 
             # NOT fed to the transmit sequence any more. Nothing waits for
@@ -1524,7 +1536,7 @@ class uBITX_Link:
         def cc_UX_Set_Primary_Mode(self, buffer):
             value = self._extract_value(buffer, 10, len(buffer) - 3)
             self._model.set_mode("p", MODES[int(value)])
-            print("cc_UX_Set_Primary_Mode: ", value, MODES[int(value)])
+            console.debug("rig", "cc_UX_Set_Primary_Mode: ", value, MODES[int(value)])
 
             # if value == '':
             #     print("cc_UX_Set_Primary_Mode key error, buffer=", buffer)
@@ -1552,9 +1564,9 @@ class uBITX_Link:
             value = self._extract_value(buffer, 10, len(buffer) - 3)
             # FIX: an impossible frequency is refused, not recorded -- see
             # _frequency_report. int() on a mangled value used to raise here.
-            print('set vfo a', value)
+            console.debug("rig", 'set vfo a', value)
             hz = self._radio_link._frequency_report("a", value)
-            print("hz returned", hz)
+            console.debug("rig", "hz returned", hz)
             if hz is not None:
                 self._model.set_frequency("a", hz)
             # print("va_UX_Set_VFO_A_Frequency: ", value)
@@ -1577,7 +1589,7 @@ class uBITX_Link:
         def ca_UX_Set_VFO_A_Mode(self, buffer):
             value = self._extract_value(buffer, 10, len(buffer) - 3)
             self._model.set_mode("a", MODES[int(value)])
-            print("ca_UX_Set_VFO_A_Mode: ", value, MODES[int(value)])
+            console.debug("rig", "ca_UX_Set_VFO_A_Mode: ", value, MODES[int(value)])
             # if (self.channelsWindow != None) and (self.channelsWindow.scanRunning):
             #     # print("***Ignoring ca command as we're scanning***")
             #     return  # ignore the VFO A command during scanning  as it can be out of order
@@ -1600,12 +1612,12 @@ class uBITX_Link:
             value = self._extract_value(buffer, 10, len(buffer) - 3)
             # FIX: an impossible frequency is refused, not recorded -- see
             # _frequency_report. int() on a mangled value used to raise here.
-            print('set vfo b', value)
+            console.debug("rig", 'set vfo b', value)
             hz = self._radio_link._frequency_report("b", value)
-            print("hz returned", hz)
+            console.debug("rig", "hz returned", hz)
             if hz is not None:
                 self._model.set_frequency("b", hz)
-            print("vb_UX_Set_VFO_B_Frequency: ", value)
+            console.debug("rig", "vb_UX_Set_VFO_B_Frequency: ", value)
             #
             # if (self.channelsWindow != None) and (self.channelsWindow.scanRunning):
             #     return  # ignore the VFO B command during scanning as it can be out of order
@@ -1623,7 +1635,7 @@ class uBITX_Link:
         def cb_UX_Set_VFO_B_Mode(self, buffer):
             value = self._extract_value(buffer, 10, len(buffer) - 3)
             self._model.set_mode("b", MODES[int(value)])
-            print("cb_UX_Set_VFO_B_Mode: ", value, MODES[int(value)])
+            console.debug("rig", "cb_UX_Set_VFO_B_Mode: ", value, MODES[int(value)])
             #
             # if (self.channelsWindow != None) and (self.channelsWindow.scanRunning):
             #     return  # ignore the VFO B command during scanning as it can be out of order
@@ -1640,7 +1652,7 @@ class uBITX_Link:
         #
         def vt_UX_SET_CW_Tone(self, buffer):
             value = self._extract_value(buffer, 10, len(buffer) - 3)
-            print("vt_UX_SET_CW_Tone: ", value)
+            console.debug("rig", "vt_UX_SET_CW_Tone: ", value)
             # The transmit frequency in a CW mode is displayed offset by this,
             # so the model needs it -- without this the offset used whatever
             # RadioModel defaulted to rather than what the rig reported.
@@ -1653,7 +1665,7 @@ class uBITX_Link:
         #
         def ck_UX_Set_CW_Key_Type(self, buffer):
             value = self._extract_value(buffer, 10, len(buffer) - 3)
-            print("ck_UX_Set_CW_Key_Type: ", value)
+            console.debug("rig", "ck_UX_Set_CW_Key_Type: ", value)
             # FIX (2026-11-06): stored, for the CW tab -- it printed only.
             # 0 straight, 1 iambic A, 2 iambic B (globalvars.CW_KeyType); taken as a
             # word too, in case the rig sends one. Anything else is left
@@ -1665,7 +1677,7 @@ class uBITX_Link:
         #
         def vs_UX_Set_CW_Speed(self, buffer):
             value = self._extract_value(buffer, 10, len(buffer) - 3)
-            print("vs_UX_Set_CW_Speed: ", value)
+            console.debug("rig", "vs_UX_Set_CW_Speed: ", value)
             # FIX (2026-11-06): stored. The rig reports the DOT LENGTH in ms,
             # 1200 / wpm, so 20 wpm arrives as 60.
             self._model.cw_wpm = self._cw_number(value, lambda v: round(1200 / v))
@@ -1675,7 +1687,7 @@ class uBITX_Link:
         #
         def vy_UX_Set_CW_Delay_Returning_to_RX(self, buffer):
             value = self._extract_value(buffer, 10, len(buffer) - 3)
-            print("vy_UX_Set_CW_Delay_Returning_to_RX: ", value)
+            console.debug("rig", "vy_UX_Set_CW_Delay_Returning_to_RX: ", value)
             # FIX (2026-11-06): stored, in ms -- the rig counts in 10 ms.
             self._model.cw_delay_rx_ms = self._cw_number(value, lambda v: v * 10, zero_ok=True)
             self._model.cw_pending.pop("cw_delay_rx_ms", None)   # in effect now: reported
@@ -1685,7 +1697,7 @@ class uBITX_Link:
         #
         def ve_UX_Set_CW_Delay_Starting_TX(self, buffer):
             value = self._extract_value(buffer, 10, len(buffer) - 3)
-            print("ve_UX_Set_CW_Delay_Starting_TX: ", value)
+            console.debug("rig", "ve_UX_Set_CW_Delay_Starting_TX: ", value)
             # FIX (2026-11-06): stored, in ms -- the rig counts in 2 ms.
             self._model.cw_delay_tx_ms = self._cw_number(value, lambda v: v * 2, zero_ok=True)
             self._model.cw_pending.pop("cw_delay_tx_ms", None)   # in effect now: reported
@@ -1715,7 +1727,7 @@ class uBITX_Link:
         #
         def cv_UX_VFO_Toggle(self, buffer):
             value = self._extract_value(buffer, 10, len(buffer) - 3)
-            print("cv_UX_VFO_Toggle: ", value)
+            console.debug("rig", "cv_UX_VFO_Toggle: ", value)
             # WHICH IS PRIMARY, not an instruction to exchange the two.
             # 0 is A, 1 is B.
             # FIX (2026-11-08): THE NEW VFO'S FREQUENCY, BEFORE THE FIRMWARE
@@ -1783,7 +1795,7 @@ class uBITX_Link:
     #   DSP
     #
     def req_DSP_EEPROM_settings(self):
-        print("req_DSP_EEPROM_settings")
+        console.debug("rig", "req_DSP_EEPROM_settings")
 
         # nMyAddr = random.randint(5,255)
         nMyAddr = 69
@@ -1798,7 +1810,7 @@ class uBITX_Link:
         self.sendCommandToMCU(bytes(command))
 
     def Req_Channel_Freqs(self):
-        print("Req_Channel_Freqs")
+        console.debug("rig", "Req_Channel_Freqs")
         #
         # base = EEPROM.Mem_Address["channel_freq_Mode"][EEPROM.lsb]
         #
@@ -1816,7 +1828,7 @@ class uBITX_Link:
         # base = EEPROM.Mem_Address["channel_freq_Mode"][EEPROM.lsb]
 
     def Req_Channel_Labels(self):
-        print("Req_Channel_Labels")
+        console.debug("rig", "Req_Channel_Labels")
         # base = EEPROM.Mem_Address["channel_Label"][EEPROM.lsb]
         # for i in range(EEPROM.Mem_Address["channel_Label"][EEPROM.totalSlots]):
         #     command = [self.toRadioCommandDict["TS_CMD_READMEM"],
@@ -1832,7 +1844,7 @@ class uBITX_Link:
         # base = EEPROM.Mem_Address["channel_Label"][EEPROM.lsb]
 
     def Req_Channel_Show_Labels(self):
-        print("Req_Channel_Show_Labels")
+        console.debug("rig", "Req_Channel_Show_Labels")
         # base = EEPROM.Mem_Address["channel_ShowLabel"][EEPROM.lsb]
         # for i in range(EEPROM.Mem_Address["channel_ShowLabel"][EEPROM.totalSlots]):
         #     command = [self.toRadioCommandDict["TS_CMD_READMEM"],
@@ -1848,7 +1860,7 @@ class uBITX_Link:
         # base = EEPROM.Mem_Address["channel_ShowLabel"][EEPROM.lsb]
 
     def Req_Master_Cal(self, setter_CB):
-        print("Req_Master_CAL")
+        console.debug("rig", "Req_Master_CAL")
 
         # self.Master_Cal_Setter = setter_CB
         #
@@ -1864,7 +1876,7 @@ class uBITX_Link:
         # self.sendCommandToMCU(bytes(command))
 
     def Req_SSB_BFO(self, setter_CB):
-        print("Req_SSB_BFO")
+        console.debug("rig", "Req_SSB_BFO")
 
         # self.SSB_BFO_Setter = setter_CB
         #
@@ -1878,7 +1890,7 @@ class uBITX_Link:
         # self.sendCommandToMCU(bytes(command))
 
     def Req_CW_BFO(self, setter_CB):
-        print("Req_CW_BFO")
+        console.debug("rig", "Req_CW_BFO")
 
         # self.CW_BFO_Setter = setter_CB
         #
@@ -1893,7 +1905,7 @@ class uBITX_Link:
         # self.sendCommandToMCU(bytes(command))
 
     def Req_Factory_Master_Cal(self, setter_CB):
-        print("Req_Factory_Master_Cal")
+        console.debug("rig", "Req_Factory_Master_Cal")
 
         # self.Factory_Master_Cal_Setter = setter_CB
         #
@@ -1909,7 +1921,7 @@ class uBITX_Link:
         # self.sendCommandToMCU(bytes(command))
 
     def Req_Factory_SSB_BFO(self, setter_CB):
-        print("Req_Factory_SSB_BFO")
+        console.debug("rig", "Req_Factory_SSB_BFO")
 
         # self.Factory_SSB_BFO_Setter = setter_CB
         #
@@ -1924,7 +1936,7 @@ class uBITX_Link:
         # self.sendCommandToMCU(bytes(command))
 
     def Req_Factory_CW_Speed(self, setter_CB):
-        print("Req_Factory_CW_Speed")
+        console.debug("rig", "Req_Factory_CW_Speed")
 
         # self.Factory_CW_Speed_Setter = setter_CB
         #
@@ -1939,7 +1951,7 @@ class uBITX_Link:
         # self.sendCommandToMCU(bytes(command))
 
     def Req_Factory_CW_Sidetone(self, setter_CB):
-        print("Req_Factory_CW_Sidetone")
+        console.debug("rig", "Req_Factory_CW_Sidetone")
 
         # self.Factory_CW_Sidetone_Setter = setter_CB
         #
@@ -1971,7 +1983,7 @@ class uBITX_Link:
         return encodedBytes
 
     def Set_Master_Cal(self, cal):
-        print("Set_Master_Cal")
+        console.debug("rig", "Set_Master_Cal")
 
         #
         #   Now have to write it to EEPROM as this is not one of the values that are automatically saved to EEPROM
@@ -1996,7 +2008,7 @@ class uBITX_Link:
         # self.sendCommandToMCU(bytes(command))
 
     def Set_SSB_BFO(self, cal):
-        print("Set_SSB_BFO")
+        console.debug("rig", "Set_SSB_BFO")
 
         #
         #   Now have to write it to EEPROM as this is not one of the values that are automatically saved to EEPROM
@@ -2021,7 +2033,7 @@ class uBITX_Link:
         # self.sendCommandToMCU(bytes(command))
 
     def Set_CW_BFO(self, cal):
-        print("setting the CW BFO in the radio")
+        console.debug("rig", "setting the CW BFO in the radio")
 
         #
         #   Now have to write it to EEPROM as this is not one of the values that are automatically saved to EEPROM
@@ -2049,7 +2061,7 @@ class uBITX_Link:
         # self.sendCommandToMCU(bytes(command))
 
     def Set_Tuning_Preset(self, rate: bytes):
-        print("Set_Tuning_Preset")
+        console.debug("rig", "Set_Tuning_Preset")
         command = [self.toRadioCommandDict["TS_CMD_TUNESTEP"], rate, 0, 0, 0]
         self.sendCommandToMCU(bytes(command))
 
@@ -2106,7 +2118,7 @@ class uBITX_Link:
             # The receive frequency too -- the VFO left holds it, but a
             # restore cut short moves that VFO to the base (see below).
             self._rit_saved[vfo] = (base, self._model.frequency(vfo))
-            print(f"[rig] VFO switch cleared RIT on {vfo.upper()} -- kept, base {base}")
+            console.debug("rig", f"[rig] VFO switch cleared RIT on {vfo.upper()} -- kept, base {base}")
         self._model.rit_base_hz = 0
         self._model.rit = False
         self._model.rit_vfo = None
@@ -2120,7 +2132,7 @@ class uBITX_Link:
             new_vfo, its_hz = to
             if (new_vfo == self._model.rx_vfo and new_vfo not in self._rit_saved
                     and its_hz and self._model.frequency(new_vfo) != its_hz):
-                print(f"[rig] the switch tuned {new_vfo.upper()} to the old RIT base "
+                console.debug("rig", f"[rig] the switch tuned {new_vfo.upper()} to the old RIT base "
                       f"-- putting it back to {its_hz}")
                 self._request_frequency(its_hz)
 
@@ -2136,7 +2148,7 @@ class uBITX_Link:
             self._rit_saved.pop(vfo, None)      # not now: forgotten, not forced
             return
         base, rx = self._rit_saved.pop(vfo)
-        print(f"[rig] back on {vfo.upper()} -- RIT again: base {base}, receive {rx}")
+        console.debug("rig", f"[rig] back on {vfo.upper()} -- RIT again: base {base}, receive {rx}")
         self._rit_restore = {"vfo": vfo, "base": base, "rx": rx, "step": "base",
                              "until": monotonic() + self.RIT_RESTORE_TIMEOUT_S}
         if m.frequency(vfo) != base:
@@ -2150,7 +2162,7 @@ class uBITX_Link:
         m = self._model
         if (m.rx_vfo != r["vfo"] or m.transmitting
                 or monotonic() > r["until"]):
-            print("[rig] RIT not put back -- the rig moved on or did not answer")
+            console.warn("[rig] RIT not put back -- the rig moved on or did not answer")
             self._rit_restore = None
             # FIX (2026-11-08): KEPT, not lost -- switched away again before it
             # was back (quick A/B/A), it is put back next time. Unless it did
@@ -2184,7 +2196,7 @@ class uBITX_Link:
         turning split on, which the firmware reports as cr_ 0 just before
         cs_ 1.
         """
-        print("[rig] leaving RIT -- receive back to the base")
+        console.debug("rig", "[rig] leaving RIT -- receive back to the base")
         base = self._model.rit_base_hz
         self._model.rit_base_hz = 0
         self._model.rit = False
@@ -2337,12 +2349,12 @@ class uBITX_Link:
 
         self._channel_attempts += 1
         if self._channel_attempts <= CHANNEL_READ_RETRIES:
-            print(f"[chan] no reply for {category} slot {slot + 1}; "
+            console.warn(f"[chan] no reply for {category} slot {slot + 1}; "
                   f"retrying ({self._channel_attempts} of {CHANNEL_READ_RETRIES})")
             self._send_next_channel_request()
             return
 
-        print(f"[chan] giving up on {category} slot {slot + 1}")
+        console.warn(f"[chan] giving up on {category} slot {slot + 1}")
         self._model.channels_failed.append((category, slot))
         self._finish_channel_request()
 
@@ -2371,7 +2383,7 @@ class uBITX_Link:
             self._on_setting_reply(value)
             return
         if not self.memoryQueue or not getattr(self, "_channel_requests", None):
-            print("[chan] a memory reply arrived with nothing outstanding; ignored")
+            console.debug("rig", "[chan] a memory reply arrived with nothing outstanding; ignored")
             return
         category = self.memoryQueue.pop(0)
         if self._channel_timer is not None:
@@ -2380,7 +2392,7 @@ class uBITX_Link:
 
         expected, slot, _ = self._channel_requests[0]
         if category != expected:
-            print(f"[chan] reply for {category} while waiting on {expected}; ignored")
+            console.debug("rig", f"[chan] reply for {category} while waiting on {expected}; ignored")
             return
 
         decode = {"Freq": self._decode_channel_freq,
@@ -2389,7 +2401,7 @@ class uBITX_Link:
         try:
             decode(slot, value)
         except (TypeError, ValueError) as err:
-            print(f"[chan] could not decode {category} slot {slot + 1}: "
+            console.warn(f"[chan] could not decode {category} slot {slot + 1}: "
                   f"{value!r} ({err})")
         self._finish_channel_request()
 
@@ -2463,10 +2475,10 @@ class uBITX_Link:
         name = self._setting_requests[0][0]
         self._setting_attempts += 1
         if self._setting_attempts <= CHANNEL_READ_RETRIES:
-            print(f"[settings] no reply for {name}; retrying")
+            console.warn(f"[settings] no reply for {name}; retrying")
             self._send_next_setting_request()
             return
-        print(f"[settings] giving up on {name}")
+        console.warn(f"[settings] giving up on {name}")
         self._model.settings_failed.append(name)
         self._finish_setting_request()
 
@@ -2485,12 +2497,12 @@ class uBITX_Link:
             self._setting_timer = None
         expected = self._setting_requests[0][0]
         if name != expected:
-            print(f"[settings] reply for {name} while waiting on {expected}; ignored")
+            console.debug("rig", f"[settings] reply for {name} while waiting on {expected}; ignored")
             return
         try:
             self._model.eeprom_settings[name] = self._decode_setting(name, value)
         except (TypeError, ValueError) as err:
-            print(f"[settings] could not decode {name}: {value!r} ({err})")
+            console.warn(f"[settings] could not decode {name}: {value!r} ({err})")
         self._finish_setting_request()
 
     @staticmethod
@@ -2631,7 +2643,7 @@ class uBITX_Link:
             return
         self._exchange_rit_off = False
         if self._model.rit:
-            print("[rig] the rig kept its RIT -- no exchange")
+            console.debug("rig", "[rig] the rig kept its RIT -- no exchange")
             self._exchange_carry = None
             return
         self._exchange_now()
@@ -2644,7 +2656,7 @@ class uBITX_Link:
         self._exchange_carry = None
         mine = (carry[1] if carry else m.frequency(act), m.mode_of(act))
         theirs = (m.frequency(oth), m.mode_of(oth))
-        print(f"[rig] exchanging VFOs: {act.upper()} {mine} <-> {oth.upper()} {theirs}"
+        console.debug("rig", f"[rig] exchanging VFOs: {act.upper()} {mine} <-> {oth.upper()} {theirs}"
               + (f" -- RIT base {carry[0]} goes with {act.upper()}'s" if carry else ""))
         # Each VFO's remembered RIT goes with its contents.
         a_saved, b_saved = self._rit_saved.pop("a", None), self._rit_saved.pop("b", None)
@@ -2786,7 +2798,7 @@ class uBITX_Link:
         problem exists once nothing is waiting for it.
         """
         state = self._tx_write_state
-        print(f"[seq] {state} + {confirmation}")
+        console.debug("rig", f"[seq] {state} + {confirmation}")
         self._arm_tx_write_timeout()
 
         if state == "awaiting-borrow" and confirmation == "cv":
@@ -2832,7 +2844,7 @@ class uBITX_Link:
         Neither write is acknowledged and nothing waits for them. The toggle
         that follows is, which is what the sequence is really protecting.
         """
-        print("set frequency from _write_then_return")
+        console.debug("rig", "set frequency from _write_then_return")
         self.set_frequency(hz)
 
         if self._tx_write_mode is not None:
@@ -2888,14 +2900,14 @@ class uBITX_Link:
         """
         self._tx_write_timer = None
         if self._tx_write_state:
-            print("tx write abandoned in state", self._tx_write_state,
+            console.debug("rig", "tx write abandoned in state", self._tx_write_state,
                   "-- no confirmation within", TX_WRITE_TIMEOUT_MS, "ms")
             # Undo the borrow if it happened. awaiting-borrow means the
             # first toggle was sent but never confirmed, so the rig may or
             # may not have moved -- its own cv will tell us either way, and
             # toggling on a guess would be worse than leaving it.
             if self._tx_write_state == "awaiting-return":
-                print("   handing the primary slot back")
+                console.debug("rig", "   handing the primary slot back")
                 self.toggle_vfo()
 
             # Whatever went wrong, the view must not stay frozen: release the
@@ -2926,7 +2938,7 @@ class uBITX_Link:
         if self._freq_sent is None and self._freq_follow_timer is None:
             self._send_frequency_intent()
         else:
-            print("not sending intent", self._freq_sent, self._freq_follow_timer is None)
+            console.debug("rig", "not sending intent", self._freq_sent, self._freq_follow_timer is None)
 
     def _send_frequency_intent(self):
         """Sends the current intent, unless a split borrow has the slot."""
@@ -2985,12 +2997,12 @@ class uBITX_Link:
             return
         self._freq_retries += 1
         if self._freq_retries > FREQ_RETRIES:
-            print(f"[rig] no report for {self._freq_intent} after "
+            console.warn(f"[rig] no report for {self._freq_intent} after "
                   f"{FREQ_RETRIES} retries; giving up on it")
             self._freq_intent = None
             self._freq_retries = 0
             return
-        print(f"[rig] no report after sending {sent}; "
+        console.warn(f"[rig] no report after sending {sent}; "
               f"sending {self._freq_intent} again")
         self._send_frequency_intent()
 
@@ -3019,7 +3031,7 @@ class uBITX_Link:
                 if self._freq_sent is not None:
                     self._frequency_confirmed()
                 return hz
-            print(f"[rig] refused an impossible frequency report: {text!r}")
+            console.warn(f"[rig] refused an impossible frequency report: {text!r}")
             self._clear_frequency_write()
             # During a split borrow the primary slot holds the OTHER VFO, so
             # that is the one the corrupted write landed on -- recovered by
@@ -3030,7 +3042,7 @@ class uBITX_Link:
 
         if good:
             return hz
-        print(f"[rig] refused an impossible VFO {vfo.upper()} report: {text!r}")
+        console.warn(f"[rig] refused an impossible VFO {vfo.upper()} report: {text!r}")
         if vfo != self._model.active:
             self._schedule_frequency_recovery(vfo)
         return None
@@ -3062,7 +3074,7 @@ class uBITX_Link:
 
         self._freq_retries += 1
         if self._freq_retries > FREQ_RETRIES:
-            print(f"[rig] VFO {vfo} will not hold a good frequency after "
+            console.warn(f"[rig] VFO {vfo} will not hold a good frequency after "
                   f"{FREQ_RETRIES} attempts; left as it is")
             self._freq_retries = 0
             # Forgotten too, or a later recovery would tune to this stale
@@ -3077,16 +3089,16 @@ class uBITX_Link:
         else:
             hz = self._model.frequency(vfo)
         if not hz or not 0 < hz <= VFO_FREQ_MAX_HZ:
-            print(f"[rig] no good frequency known for VFO {vfo}; nothing to restore")
+            console.warn(f"[rig] no good frequency known for VFO {vfo}; nothing to restore")
             return
-        print(f"[rig] putting VFO {vfo} back on {hz}")
+        console.debug("rig", f"[rig] putting VFO {vfo} back on {hz}")
         if vfo == "p":
             self._request_frequency(hz)
         else:
             self._begin_borrowed_write(hz)
 
     def set_frequency(self, value):
-        print("[rig] setting frequency", value)
+        console.debug("rig", "[rig] setting frequency", value)
         fourBytes = self.Freq_Encode(value)
         command = [self.toRadioCommandDict["TS_CMD_FREQ"], fourBytes[0], fourBytes[1], fourBytes[2], fourBytes[3]]
         self.sendCommandToMCU(bytes(command))
@@ -3161,7 +3173,7 @@ class uBITX_Link:
         m.rit_vfo = m.rx_vfo
         m.rit_virtual = True
         m.rit = True
-        print(f"[rig] RIT in split, kept by the app -- base {m.rit_base_hz}")
+        console.debug("rig", f"[rig] RIT in split, kept by the app -- base {m.rit_base_hz}")
         m.changed()
 
     def _end_virtual_rit(self, write_base):
@@ -3172,7 +3184,7 @@ class uBITX_Link:
         m.rit_base_hz = 0
         m.rit_vfo = None
         if write_base and base and vfo == m.rx_vfo and m.frequency(vfo) != base:
-            print(f"[rig] RIT off -- receive back to the base {base}")
+            console.debug("rig", f"[rig] RIT off -- receive back to the base {base}")
             self._request_frequency(base)
         m.changed()
 
@@ -3301,22 +3313,22 @@ class uBITX_Link:
             self._maybe_restore_rit()
 
     def Toggle_RIT(self):
-        print("[rig] toggling RIT")    # FIX: was "turning on RIT" -- it toggles
+        console.debug("rig", "[rig] toggling RIT")    # FIX: was "turning on RIT" -- it toggles
         command = [self.toRadioCommandDict["TS_CMD_RIT"], 0, 0, 0, 0]
         self.sendCommandToMCU(bytes(command))
 
     def Set_ATT(self, value: bytes):
-        print("setting att, value =", value)
+        console.debug("rig", "setting att, value =", value)
         command = [self.toRadioCommandDict["TS_CMD_ATT"], value, 0, 0, 0]
         self.sendCommandToMCU(bytes(command))
 
     def Toggle_IFS(self):
-        print("toggling IFS")
+        console.debug("rig", "toggling IFS")
         command = [self.toRadioCommandDict["TS_CMD_IFS"], 0, 0, 0, 0]
         self.sendCommandToMCU(bytes(command))
 
     def Set_IFS_Level(self, level):
-        print("setting IFS Level", level)
+        console.debug("rig", "setting IFS Level", level)
         # FIX (2026-11-10): SIGNED, all four bytes. The firmware reads a long
         # from the command (TS_CMD_IFSVALUE: *(long *)&buffer[4]); the fourth
         # byte was sent as 0, so a shift below zero arrived as about +16 MHz.
@@ -3537,7 +3549,7 @@ class uBITX_Link:
         key, value, address, command, _ = queue[0]
         # FIX (2026-11-06): each EEPROM write said, with its bytes -- to see
         # what reached the rig when a setting does not stick.
-        print(f"[eeprom] writing {key} = {value} at {address} (0x{address:03x}): "
+        console.debug("rig", f"[eeprom] writing {key} = {value} at {address} (0x{address:03x}): "
               f"{bytes(command).hex(' ')}")
         self.sendCommandToMCU(bytes(command))
         self._cw_write_timer = self.root.after(CHANNEL_WRITE_TIMEOUT_MS,
@@ -3547,11 +3559,11 @@ class uBITX_Link:
         self._cw_write_timer = None
         self._cw_write_attempts += 1
         if self._cw_write_attempts <= CHANNEL_READ_RETRIES:
-            print(f"[cw] write to {self._cw_writes[0][2]} not acknowledged; retrying")
+            console.warn(f"[cw] write to {self._cw_writes[0][2]} not acknowledged; retrying")
             self._send_cw_write()
             return
         key = self._cw_writes.pop(0)[0]
-        print(f"[cw] giving up on the write of {key}")
+        console.warn(f"[cw] giving up on the write of {key}")
         self._model.cw_write_failed = key
         self._model.changed()
         self._cw_write_attempts = 0
@@ -3566,7 +3578,7 @@ class uBITX_Link:
             self.root.after_cancel(self._cw_write_timer)
             self._cw_write_timer = None
         key, value, _, _, reboot = queue.pop(0)
-        print(f"[eeprom] {key} confirmed by the rig (address {address})")
+        console.debug("rig", f"[eeprom] {key} confirmed by the rig (address {address})")
         model = self._model
         if reboot == "stored":
             # What EEPROM now holds -- the dialog's radio column -- and in use
@@ -3689,11 +3701,11 @@ class uBITX_Link:
         _, address, _ = self._channel_writes[0]
         self._channel_write_attempts += 1
         if self._channel_write_attempts <= CHANNEL_READ_RETRIES:
-            print(f"[chan] write to {address} not acknowledged; retrying "
+            console.warn(f"[chan] write to {address} not acknowledged; retrying "
                   f"({self._channel_write_attempts} of {CHANNEL_READ_RETRIES})")
             self._send_next_channel_write()
             return
-        print(f"[chan] giving up on the write to {address}")
+        console.warn(f"[chan] giving up on the write to {address}")
         self._model.channels_write_failed.append(address)
         self._finish_channel_write()
 
@@ -3727,7 +3739,7 @@ class uBITX_Link:
         # queue: a keyer/settings write is taken to be the one refused if
         # there is one, otherwise the channel write.
         if address in (65534, -2):
-            print("[eeprom] the rig REFUSED a write (it answered -2)")
+            console.warn("[eeprom] the rig REFUSED a write (it answered -2)")
             queue = getattr(self, "_cw_writes", [])
             if queue:
                 if getattr(self, "_cw_write_timer", None) is not None:
@@ -3754,7 +3766,7 @@ class uBITX_Link:
             return
         _, expected, _ = writes[0]
         if address != expected:
-            print(f"[chan] acknowledgement for {address} while waiting on "
+            console.debug("rig", f"[chan] acknowledgement for {address} while waiting on "
                   f"{expected}; ignored")
             return
         if self._channel_write_timer is not None:
@@ -3763,7 +3775,7 @@ class uBITX_Link:
         self._finish_channel_write()
 
     def startFrequencySpectrumScan(self, freq, count):
-        print("startFrequencySpectrumScan")
+        console.debug("rig", "startFrequencySpectrumScan")
 
         # print("Starting Frequency Spectrum Scan", freq, count)
         self.mainWindow.startingspectrum = True
@@ -3785,7 +3797,7 @@ class uBITX_Link:
         # print('queue length=', self.lenMemoryQueue())
 
     def Set_Spectrum_Mode(self, value):
-        print("setting Spectrum_Mode")
+        console.debug("rig", "setting Spectrum_Mode")
 
         # MyAddr = random.randint(5, 255)     # Not clear why a specific address is needed. Perhaps for future?
         # MyAddr = 66
@@ -3799,7 +3811,7 @@ class uBITX_Link:
         # self.sendCommandToMCU(bytes(command))
 
     def Set_Signal_Value(self, scale_value):
-        print("setting Signal_Value, scale_value:", scale_value)
+        console.debug("rig", "setting Signal_Value, scale_value:", scale_value)
         # MyAddr = 55
         # DSPCode = 0x6A
         # value = int(scale_value) + 146
@@ -3811,7 +3823,7 @@ class uBITX_Link:
         # self.sendCommandToMCU(bytes(command))
 
     def Set_DSP_State(self, flag):
-        print("setting DSP_State")
+        console.debug("rig", "setting DSP_State")
 
         # if flag == "True":  # Turn DSP On
         #     value = 51  # This turns the DSP on and sets it into Spectrum Mode
@@ -3879,14 +3891,14 @@ class uBITX_Link:
         defaulted = [name for code, name in sorted(self.DEFAULTED_AFTER_REBOOT.items())
                      if code not in self.seen_reports]
         if defaulted:
-            print(f"[rig] at their defaults after the reboot: {', '.join(defaulted)}")
+            console.debug("rig", f"[rig] at their defaults after the reboot: {', '.join(defaulted)}")
         if not missing:
-            print(f"[rig] all {len(self.EXPECTED_REPORTS)} expected values arrived")
+            console.debug("rig", f"[rig] all {len(self.EXPECTED_REPORTS)} expected values arrived")
             return missing
-        print(f"[rig] {len(missing)} of {len(self.EXPECTED_REPORTS)} expected values "
+        console.warn(f"[rig] {len(missing)} of {len(self.EXPECTED_REPORTS)} expected values "
               f"have not arrived:")
         for code, name in sorted(missing.items()):
-            print(f"        {code}  {name}")
+            console.warn(f"        {code}  {name}")
         return missing
 
     def reboot_ubitx(self):
@@ -3901,7 +3913,7 @@ class uBITX_Link:
         fitted; on this station it does not happen. A command does not care
         about either.
         """
-        print("reboot_ubitx")
+        console.debug("rig", "reboot_ubitx")
         self._t_reboot = monotonic()
         self._t_first_byte = None
 

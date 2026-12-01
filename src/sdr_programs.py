@@ -32,6 +32,7 @@ theme file makes for raising on a missing key. The rest of the file still
 loads: one bad entry of somebody's own should not take the working programs
 with it.
 """
+import console
 import json
 import os
 import sys
@@ -146,7 +147,7 @@ class Profile:
         # rigctld -- already calibrated, S9 being -73 dBm on HF.
         self.signal_unit = entry.get("signal_unit", "dBFS")
         if self.signal_unit not in SIGNAL_UNITS:
-            print(f"[sdr] {self.name}: signal_unit {self.signal_unit!r} is not one of "
+            console.warn(f"[sdr] {self.name}: signal_unit {self.signal_unit!r} is not one of "
                   f"{', '.join(SIGNAL_UNITS)} -- taken as dBFS")
             self.signal_unit = "dBFS"
 
@@ -200,7 +201,7 @@ def _system():
 
 
 def _complain(where, key, problem):
-    print(f"[sdr] {where}: the '{key}' entry {problem}; ignoring it")
+    console.warn(f"[sdr] {where}: the '{key}' entry {problem}; ignoring it")
 
 
 def _check(key, entry, where):
@@ -251,10 +252,10 @@ def _read_raw(path, where):
             return {}
         data = json.loads(text)
     except Exception as err:
-        print(f"[sdr] {where} ({path}) could not be read: {err}")
+        console.warn(f"[sdr] {where} ({path}) could not be read: {err}")
         return {}
     if not isinstance(data, dict):
-        print(f"[sdr] {where} ({path}) is not a block of programs")
+        console.warn(f"[sdr] {where} ({path}) is not a block of programs")
         return {}
     return {key: entry for key, entry in data.items() if not key.startswith("_")}
 
@@ -316,7 +317,7 @@ def profile_for(setting):
     if key in ("", "none"):
         return NONE
     if key in RETIRED and key not in PROFILES:   # FIX: retired entry -- see RETIRED
-        print(f"[sdr] '{key}' is no longer offered; using '{RETIRED[key]}'")
+        console.warn(f"[sdr] '{key}' is no longer offered; using '{RETIRED[key]}'")
         key = RETIRED[key]
     return PROFILES.get(key) or PROFILES.get("sdr++") or NONE
 
@@ -351,11 +352,11 @@ def set_user_setting(key, name, value):
             # not refused as unreadable (it held nothing to lose).
             data = json.loads(text) if text.strip() else {}
         except Exception as err:
-            print(f"[sdr] your programs file ({USER_FILE}) could not be read, so it "
+            console.warn(f"[sdr] your programs file ({USER_FILE}) could not be read, so it "
                   f"was not changed: {err}")
             return None
         if not isinstance(data, dict):
-            print(f"[sdr] your programs file ({USER_FILE}) is not a block of "
+            console.warn(f"[sdr] your programs file ({USER_FILE}) is not a block of "
                   f"programs, so it was not changed")
             return None
     entry = data.get(key)
@@ -377,7 +378,7 @@ def set_user_setting(key, name, value):
             handle.write("\n")
         os.replace(temporary, USER_FILE)
     except OSError as err:
-        print(f"[sdr] could not write your programs file ({USER_FILE}): {err}")
+        console.warn(f"[sdr] could not write your programs file ({USER_FILE}): {err}")
         return None
     # Read again, IN PLACE: other modules hold this dict.
     fresh = load()

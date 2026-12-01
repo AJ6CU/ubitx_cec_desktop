@@ -65,7 +65,7 @@ def app(port, with_parts=True):
     w._timing_setting = lambda: {}
     w._check_rig_answered = lambda: None
     ns = {
-        "print": lambda *a, **k: None,
+        "print": lambda *a, **k: None, "console": __import__("types").SimpleNamespace(debug=lambda *a, **k: None, warn=lambda *a, **k: None, warn_burst=lambda *a, **k: None, on=lambda t: False),
         "NullRig": NullRig,
         "uBITX_Link": Link,
         "RIG_ANSWER_MS": 2500,
