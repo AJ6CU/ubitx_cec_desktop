@@ -35,8 +35,8 @@ def get_image(filename, master=None):
 
 config = None
 
-APPVERSION = "1.0.9"
-APPDATE = "November 13, 2026"
+APPVERSION = "1.0rc1"
+APPDATE = "December 1, 2026"
 
 RADIOTIMEOUT=5          # give the operator 5 seconds to remember to turn on the radio.
 
