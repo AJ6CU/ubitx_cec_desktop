@@ -1071,6 +1071,16 @@ class UbitxCecDesktop(sCTk):
         except Exception:
             pass
 
+        # FIX (2026-12-01): THE MAC'S MENU BAR, our own (Mark, testing
+        # 1.0rc1). With no menu bar of its own, Tk shows its default one: an
+        # About item that goes nowhere, a File menu with Tk's "Source..." and
+        # "Run Widget Demo", and a Help item that opens nothing.
+        if self.tk.call("tk", "windowingsystem") == "aqua":
+            try:
+                self._mac_menu_bar()
+            except Exception as err:
+                console.warn(f"[app] Mac menu bar not set: {err}")
+
         # Also saved as it changes -- see _on_configure. Closing cleanly is
         # not something an IDE's stop button does.
         self._geometry_timer = None
@@ -2668,6 +2678,38 @@ class UbitxCecDesktop(sCTk):
     # FIX (2026-11-10): HELP, a page shipped beside the program and opened in
     # the browser -- no internet needed (Mark). help/index.html.
     HELP_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "help", "index.html")
+
+    def _mac_menu_bar(self):
+        """
+        FIX (2026-12-01): the menus macOS shows for this program.
+
+        uBITX CEC Desktop (Tk's "apple" menu): About, which opens our About
+        box; macOS adds Hide, Quit and the rest, and Quit is ::tk::mac::Quit
+        above. Edit: for the text fields, sent to whatever has the focus.
+        Window: filled in by Tk. Help: macOS's search field, and Tk's item
+        named after the program, answered by ::tk::mac::ShowHelp, which opens
+        our help.
+        """
+        bar = tk.Menu(self)
+        app = tk.Menu(bar, name="apple", tearoff=0)
+        app.add_command(label="About uBITX CEC Desktop", command=self._about)
+        app.add_separator()
+        bar.add_cascade(menu=app)
+
+        def to_focus(event):
+            widget = self.focus_get()
+            if widget is not None:
+                widget.event_generate(event)
+
+        edit = tk.Menu(bar, tearoff=0)
+        for label, event in (("Cut", "<<Cut>>"), ("Copy", "<<Copy>>"),
+                             ("Paste", "<<Paste>>"), ("Select All", "<<SelectAll>>")):
+            edit.add_command(label=label, command=lambda e=event: to_focus(e))
+        bar.add_cascade(label="Edit", menu=edit)
+        bar.add_cascade(label="Window", menu=tk.Menu(bar, name="window", tearoff=0))
+        bar.add_cascade(label="Help", menu=tk.Menu(bar, name="help", tearoff=0))
+        self.createcommand("::tk::mac::ShowHelp", lambda *a: self._open_help())
+        tk.Tk.configure(self, menu=bar)
 
     def _open_help(self, section=""):
         if not os.path.exists(self.HELP_FILE):
