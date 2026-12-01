@@ -71,13 +71,16 @@ def case(name):
         except Exception as e: out.append(f"FAIL  {name}: {type(e).__name__}: {e}")
     return wrap
 
+# FIX (2026-12-01): the width knob has been a range in whole Hz since
+# 2026-11-05 (rigctl_sdr.LEVEL_KNOBS["cw"]), not a choice of four; these
+# cases still expected the choice's index.
 @case("found at connect in CW: the lamp, off, and its width knob at 100 Hz")
 def _():
     sdr, _ = make("CW")
     assert rigctl_sdr.CW_PEAK in sdr.capabilities, sdr.capabilities
     assert sdr.dsp_on.get("cw") is False
     assert sdr.dsp_knob_names("cw") == ["width"]
-    assert sdr.dsp_settings["cw"]["width"] == 1, sdr.dsp_settings
+    assert sdr.dsp_settings["cw"]["width"] == 100, sdr.dsp_settings
 
 @case("found at connect in USB too, where Brown refuses a set")
 def _():
@@ -91,15 +94,15 @@ def _():
     sdr, _ = make("CW")
     assert sdr.set_dsp("cw", True)
     assert sdr._client.sent[-1] == "U APF 1" and sdr._client.on
-    assert sdr.set_dsp_setting("cw", "width", 2)
-    assert sdr._client.sent[-1] == "L APF 0.833333", sdr._client.sent[-1]
+    assert sdr.set_dsp_setting("cw", "width", 110)
+    assert sdr._client.sent[-1] == "L APF 0.500000", sdr._client.sent[-1]
 
 @case("a change made in SDRoxide is followed")
 def _():
     sdr, seen = make("CW")
     sdr._client.on, sdr._client.level = True, 1.0
     poll(sdr)
-    assert sdr.dsp_on["cw"] is True and sdr.dsp_settings["cw"]["width"] == 3, (sdr.dsp_on, sdr.dsp_settings)
+    assert sdr.dsp_on["cw"] is True and sdr.dsp_settings["cw"]["width"] == 20, (sdr.dsp_on, sdr.dsp_settings)
     assert "cw" in seen, seen
 
 @case("a program without APF: no lamp, no knob")

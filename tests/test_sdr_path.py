@@ -40,8 +40,12 @@ def window(software, path, with_note=True):
     ns = {"gv": gv, "sdr_choices": lambda: CHOICES, "profile_for": Profile,
           "sdr_programs": types.SimpleNamespace(
               PROFILES={k: Profile(k) for k, _ in CHOICES}),
-          "print": lambda *a, **k: None}
-    w = types.SimpleNamespace(sdr_port_entry=Entry(), _show_decoder_port=lambda: None)
+          "print": lambda *a, **k: None,
+          # FIX (2026-12-01): stand-ins for what the methods have used since
+          # the console change (2026-11-30) and the SDR fields (2026-11-10).
+          "console": types.SimpleNamespace(debug=lambda *a, **k: None)}
+    w = types.SimpleNamespace(sdr_port_entry=Entry(), _show_decoder_port=lambda: None,
+                              _show_sdr_fields=lambda: None)
     if with_note:
         w.sdr_path_note = Label()
     for name, code in methods.items():

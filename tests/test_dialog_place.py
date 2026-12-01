@@ -14,7 +14,10 @@ try:
     root = types.SimpleNamespace(update_idletasks=lambda: None,
                                  winfo_rootx=lambda: 400, winfo_rooty=lambda: 300,
                                  winfo_width=lambda: 800, winfo_height=lambda: 600,
-                                 winfo_screenwidth=lambda: 1920, winfo_screenheight=lambda: 1080)
+                                 winfo_screenwidth=lambda: 1920, winfo_screenheight=lambda: 1080,
+                                 # FIX (2026-12-01): _over_app has asked
+                                 # _screen_size since 2026-11-13.
+                                 _screen_size=lambda: (1920, 1080))
     got = []
     win = types.SimpleNamespace(geometry=got.append)
     ns["_over_app"](root, win, 340, 300)

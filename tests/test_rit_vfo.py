@@ -15,7 +15,11 @@ HANDLERS = ("cr_UX_RIT_Toggle", "cv_UX_VFO_Toggle", "cs_UX_SPLIT_Toggle", "_extr
 METHODS = ("_leave_rit", "_rit_cleared_by_switch", "_maybe_restore_rit", "_step_rit_restore",
            "toggle_rit_for_operator", "_start_virtual_rit", "_end_virtual_rit",
            "_virtual_rit_vfo_changed", "_decide_rit_off", "_rit_split_changed",
-           "exchange_vfos", "_exchange_after_rit_off", "_exchange_now", "_exchange_step")
+           "exchange_vfos", "_exchange_after_rit_off", "_exchange_now", "_exchange_step",
+           # FIX (2026-12-01): the split hold the VFO handler has called since
+           # the split work; without them the split cases stopped on a
+           # missing method rather than testing anything.
+           "_split_vfo_hold", "_split_vfo_decide")
 hf = {n.name: n for n in ast.walk(link_cls) if isinstance(n, ast.FunctionDef) and n.name in HANDLERS}
 mf = {n.name: n for n in link_cls.body if isinstance(n, ast.FunctionDef) and n.name in METHODS}
 consts = {n.targets[0].id: ast.literal_eval(n.value) for n in link_cls.body
@@ -87,6 +91,7 @@ def setup():
     link.root = types.SimpleNamespace(after=lambda ms, f: timers.append(f))
     reader = types.SimpleNamespace(_model=m, _radio_link=link)
     ns = {"STEP_SETTLE_MS": 150, "SPLIT_RIT_WAIT_MS": 300, "EXCHANGE_TIMEOUT_S": 5.0,
+          "SPLIT_TX_GRACE_MS": 450,
           "print": lambda *a, **k: None, "console": __import__("types").SimpleNamespace(debug=lambda *a, **k: None, warn=lambda *a, **k: None, warn_burst=lambda *a, **k: None, on=lambda t: False)}
     import time
     ns["monotonic"] = time.monotonic
