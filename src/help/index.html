@@ -1377,6 +1377,10 @@ then restart the computer.</li>
 <h4>The SDR doesn't follow</h4>
 <p>Check the SDR button on Operate. If it says reconnect, check the program's server setting (see its section under <a href="#sdr-setup">Setting up an SDR</a>) and press it.</p>
 <br>
+<!-- FIX (2026-12-01): an SDR set up after the program started (Mark, SDRangel and the RSP1A) -->
+<h4>RF gain says "not available" after you set up the SDR</h4>
+<p>uBITX CEC Desktop finds out what the SDR program can control when it connects to it. If the program started without finding its SDR, for example SDRangel opening before the dongle was plugged in, so that you chose the device afterwards, then uBITX CEC Desktop connected to a program with no RF gain to offer. Once the SDR is running in the program, press <span class="ui">Connect</span> in the SDR group on Setup. RF gain, and anything else the program offers with that SDR, then appears.</p>
+<br>
 <h4>Seeing what uBITX CEC Desktop is doing</h4>
 <!-- FIX (2026-11-30): the console is quiet by default; UBITX_DEBUG asks for detail (Mark) -->
 <p>Started from a terminal, uBITX CEC Desktop prints only warnings to its console: the radio not answering, a port that won't open, messages from the radio that can't be read, a settings file it can't use. To see more, set <code>UBITX_DEBUG</code> to one or more of these, separated by commas, or start it with <code>--debug</code> and the same names:</p>
