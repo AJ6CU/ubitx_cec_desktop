@@ -6808,6 +6808,12 @@ if __name__ == "__main__":
                 "AJ6CU.uBITXCECDesktop")
         except Exception as err:
             console.warn(f"[app] taskbar identity not set: {err}")
+    # FIX (2026-12-01): its own name in the Mac's menu bar, not "Python".
+    # Before the first window: the menu is built when Tk starts.
+    if sys.platform == "darwin":
+        import mac_app_name
+        if not mac_app_name.set_app_name("uBITX CEC Desktop"):
+            console.debug("app", "[app] menu-bar name not set; it reads Python")
     # ctk.set_appearance_mode("dark")
     radio = UbitxCecDesktop()
 
