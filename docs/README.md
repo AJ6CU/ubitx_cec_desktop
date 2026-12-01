@@ -43,7 +43,7 @@ VFOs shown in split and QSO logging.
 
 * **A uBITX** (any version) running **KD8CEC firmware 1.2**, the Nextion build
   at **57600 baud**. Ready-made files are in the
-  [firmware](https://github.com/AJ6CU/ubitx_cec_desktop_nextgen/tree/main/firmware)
+  [firmware](https://github.com/AJ6CU/ubitx_cec_desktop/tree/main/firmware)
   folder.
 * **A USB-to-TTL serial adapter**, wired where a Nextion display would plug in.
 * **A computer** with Python 3.10 or newer.
@@ -57,7 +57,7 @@ VFOs shown in split and QSO logging.
 ### Getting started
 
 1. Download the file for your computer from the
-   [Releases](https://github.com/AJ6CU/ubitx_cec_desktop_nextgen/releases)
+   [Releases](https://github.com/AJ6CU/ubitx_cec_desktop/releases)
    page, under **Assets** of the newest release.
 2. Unpack it and run the installer inside. It checks for Python, installs
    everything else in a folder of its own and makes a shortcut. No
