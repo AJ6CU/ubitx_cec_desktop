@@ -1388,7 +1388,18 @@ then restart the computer.</li>
   <li><code>app</code>: everything else, such as channels, settings and the window.</li>
   <li><code>all</code>: all of them.</li>
 </ul>
-<p>For example, on a Mac or Linux: <code>UBITX_DEBUG=rig,sdr</code> in front of the command that starts it. For a problem with the SDR, <code>UBITX_DEBUG=sdr,trace</code> is the first thing to send with a report.</p>
+<p>To use them, start uBITX CEC Desktop from a terminal, with <code>--debug</code> and the names after the command that starts it. The messages then appear in that terminal. Quit uBITX CEC Desktop first if it's already running.</p>
+<ul>
+  <li><b>macOS</b> (Terminal):
+<pre><code>"$HOME/Library/Application Support/uBITX CEC Desktop/venv/bin/python" -m ubitx_cec_app --debug rig,sdr</code></pre>
+  Started from Applications as usual, uBITX CEC Desktop writes its warnings to <code>~/Library/Logs/uBITX CEC Desktop.log</code> instead.</li>
+  <li><b>Linux and Raspberry Pi OS</b> (a terminal):
+<pre><code>ubitx-cec-desktop --debug rig,sdr</code></pre></li>
+  <li><b>Windows</b> (Command Prompt):
+<pre><code>"%LOCALAPPDATA%\uBITX CEC Desktop\venv\Scripts\python.exe" -m ubitx_cec_app --debug rig,sdr</code></pre>
+  In PowerShell, put <code>&amp;</code> and a space in front, and write <code>$env:LOCALAPPDATA</code> instead of <code>%LOCALAPPDATA%</code>.</li>
+</ul>
+<p>Use <code>--debug all</code> for everything. Setting <code>UBITX_DEBUG</code> in the environment (for example <code>UBITX_DEBUG=rig,sdr</code> in front of the command on a Mac or Linux) does the same as <code>--debug</code>. For a problem with the SDR, a console started with <code>--debug sdr,trace</code> is the first thing to send with a report.</p>
 
 <p style="margin-top:48px;color:var(--muted);font-size:14px">uBITX CEC Desktop. KD8CEC firmware by Ian Lee, KD8CEC.</p>
 </main>
