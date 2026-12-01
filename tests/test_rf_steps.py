@@ -181,5 +181,45 @@ def _():
     poll(sdr, 4)
     assert sdr._rf_states == 18 and abs(sdr._client.level - 14 / 18) < 1e-9, (sdr._rf_states, sdr._client.level * 18)
 
+# FIX (2026-11-30): Mark switched from SDRangel to Brown mid-session; the
+# app connected before Brown had the RTL-SDR running, so "l RF" failed and
+# RF gain stayed "not available" until a reconnect.
+
+@case("RF gain that answers only after connect is taken when it does")
+def _():
+    rigctl_sdr.RigctlSDR.RF_RETRY_SECONDS = 0.05
+    class NotYet(FakeRsp):
+        ready = False
+        def query(self, c, lines=1):
+            if c.strip() == "l RF" and not self.ready:
+                return Reply(False, code=-11)
+            return FakeRsp.query(self, c, lines)
+    prof = sdr_programs.profile_for("sdroxide")
+    prof = types.SimpleNamespace(**{**vars(prof), "settle_seconds": 0, "known_missing": set()})
+    sdr = rigctl_sdr.RigctlSDR(Root(), prof)
+    sdr._client = NotYet(6, 5 / 6)
+    seen = []
+    sdr.on_rf_gain = lambda: seen.append(sdr.rf_gain)
+    with contextlib.redirect_stdout(io.StringIO()):
+        sdr.discover()
+    assert rigctl_sdr.RF_GAIN not in sdr.capabilities
+    poll(sdr, 2)
+    assert rigctl_sdr.RF_GAIN not in sdr.capabilities          # still not answering
+    sdr._client.ready = True
+    poll(sdr, 2)
+    assert rigctl_sdr.RF_GAIN in sdr.capabilities and sdr.rf_gain == 83 and seen, (sdr.capabilities, sdr.rf_gain, seen)
+
+@case("a program set to have no RF gain is not asked again")
+def _():
+    prof = sdr_programs.profile_for("sdroxide")
+    prof = types.SimpleNamespace(**{**vars(prof), "settle_seconds": 0, "known_missing": set(), "rigctl_rf_gain": False})
+    sdr = rigctl_sdr.RigctlSDR(Root(), prof)
+    sdr._client = FakeRsp(6, 5 / 6)
+    with contextlib.redirect_stdout(io.StringIO()):
+        sdr.discover()
+    sdr._client.sent.clear()
+    poll(sdr, 3)
+    assert rigctl_sdr.RF_GAIN not in sdr.capabilities and not any("RF" in c for c in sdr._client.sent), sdr._client.sent
+
 print("\n".join(out))
 print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")

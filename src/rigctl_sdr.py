@@ -541,15 +541,13 @@ class RigctlSDR:
         # Unless turned off in the entry (rigctl_rf_gain), or the program
         # lists its levels and RF is not among them.
         self.rf_gain = None
-        if (self.profile.rigctl_rf_gain and RF_GAIN not in known_missing
-                and (readable is None or "RF" in readable)):
-            reply = client.query("l RF")
-            read = _number(reply.values[0]) if reply.ok and reply.values else None
-            if read is not None and client.command(f"L RF {reply.values[0].strip()}").ok:
-                caps.add(RF_GAIN)
-                self.rf_gain = _percent(read)
-                self._rf_raw = float(read)          # FIX (2026-11-29)
-                self._rf_seen = {round(float(read), 6)}  # FIX (2026-11-30)
+        # FIX (2026-11-30): and if the program SHOULD have it but does not answer
+        # yet, asked again every RF_RETRY_SECONDS -- see _try_rf_gain.
+        self._rf_may_come = bool(self.profile.rigctl_rf_gain and RF_GAIN not in known_missing
+                                 and (readable is None or "RF" in readable))
+        self._rf_next_try = time.monotonic() + self.RF_RETRY_SECONDS
+        if self._rf_may_come and self._try_rf_gain():
+            caps.add(RF_GAIN)
 
         # A CW decoder whose text comes over UDP -- SDRoxide's "Decoded CW over
         # UDP", once released. Nothing to ask the program: its output is
@@ -1338,6 +1336,26 @@ class RigctlSDR:
     # ------------------------------------------------------------------
     # Polling
     # ------------------------------------------------------------------
+    # FIX (2026-11-30): RF GAIN THAT ARRIVES LATE. Mark switched from SDRangel
+    # to Brown mid-session: the app connected as soon as Brown's rigctl
+    # answered, before Brown had the RTL-SDR running, so "l RF" failed, the
+    # knob said "not available with SDRoxide Brown" -- and nothing asked
+    # again; a reconnect brought it. Now, while a program that should have it
+    # doesn't, it is asked every RF_RETRY_SECONDS, and the knob comes on when
+    # it answers.
+    RF_RETRY_SECONDS = 5.0
+
+    def _try_rf_gain(self):
+        """Reads the RF level and sends it back; True, and taken, if both work."""
+        reply = self._client.query("l RF")
+        read = _number(reply.values[0]) if reply.ok and reply.values else None
+        if read is None or not self._client.command(f"L RF {reply.values[0].strip()}").ok:
+            return False
+        self.rf_gain = _percent(read)
+        self._rf_raw = float(read)                  # FIX (2026-11-29)
+        self._rf_seen = {round(float(read), 6)}     # FIX (2026-11-30)
+        return True
+
     def _poll(self):
         """Reads what the SDR is doing, and reports what changed."""
         self._poll_id = None
@@ -1482,6 +1500,14 @@ class RigctlSDR:
                     self._call(self.on_split, status)
 
 
+            # FIX (2026-11-30): RF gain not there at connect, asked again.
+            if (RF_GAIN not in self.capabilities and getattr(self, "_rf_may_come", False)
+                    and not hopping and time.monotonic() >= self._rf_next_try):
+                self._rf_next_try = time.monotonic() + self.RF_RETRY_SECONDS
+                if self._try_rf_gain():
+                    self.capabilities = frozenset(self.capabilities | {RF_GAIN})
+                    print("[sdr] the SDR's RF gain answers now -- the knob is on")
+                    self._call(self.on_rf_gain)
             if RF_GAIN in self.capabilities and not hopping:
                 reply = self._client.query("l RF")
                 read = _number(reply.values[0]) if reply.ok and reply.values else None
