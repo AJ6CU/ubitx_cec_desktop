@@ -44,6 +44,8 @@ uBITX CEC Desktop {version} for Windows
    that shows its progress. If Windows asks which program should open it,
    choose Python. It does not need "Run as administrator".
 4. Start the program from the Start menu or the Desktop shortcut.
+   The first time you open its Help, Windows may ask how to open the file:
+   choose your web browser (Edge is fine) and tick "Always use this app".
 
 The installer is a Python file rather than a .bat because Windows 11's Smart
 App Control blocks unsigned .bat files.
