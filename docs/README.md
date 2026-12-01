@@ -20,9 +20,8 @@ built on) and `pyserial`. A widget whose theme block is missing fails
 loudly when it is built, and the error names it.
 
 On the first start there is no rig port yet, so the application opens on the
-**Setup** tab: choose the rig's serial port there, or give a network rig as
-`socket://host:port`. Every control still works without a radio — it just
-has nothing to talk to.
+**Setup** tab: choose the rig's serial port there. Every control still works
+without a radio — it just has nothing to talk to.
 
 ### What is on screen
 

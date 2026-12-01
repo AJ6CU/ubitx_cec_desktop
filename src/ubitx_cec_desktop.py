@@ -4753,6 +4753,7 @@ class UbitxCecDesktop(sCTk):
 
         The same field takes a network rig -- "socket://192.168.1.50:8080" --
         because it is an editable list: pick a port, or type an address.
+        FIX (2026-11-30): not in 1.0 -- see serial_ports.NETWORK_RIG.
         """
         line = self._settings_line(box, "Port", 44)
         self.port_picker = sCTkComboBox(line, width=262, height=SETTINGS_CONTROL_HEIGHT, values=[""])

@@ -30,6 +30,13 @@ a mistake.
 """
 import sys
 
+# FIX (2026-11-30): THE NETWORK RIG IS OFF FOR 1.0 (Mark, 2026-11-21). A
+# WiFi-to-TTL bridge needs more testing than there is time for before the
+# release. With this False, a "socket://" port is refused like any other
+# port that can't be used; nobody has one saved, so nothing else is needed.
+# The code below stays: True turns it back on, for 1.1.
+NETWORK_RIG = False
+
 # The chips in USB-serial adapters. Not a filter -- a port with an unknown
 # vendor is still offered -- but what marks the likely candidates and sorts
 # them first.
@@ -201,6 +208,8 @@ def parse_rig_port(text):
         return "", "", "no port chosen yet"
 
     if "://" in text:
+        if not NETWORK_RIG:
+            return "", text, f"'{text}' is not a serial port -- choose one from the list"
         scheme, _, rest = text.partition("://")
         if scheme.lower() != "socket":
             return "", text, (f"'{scheme}://' is not a kind of connection this "

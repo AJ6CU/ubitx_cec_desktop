@@ -293,7 +293,11 @@ rig and SDR++. Still to do, roughly in order of value:
   connected -- each say their own thing.
 
 * **The WiFi-to-TTL bridge (`socket://host:port`): disable it for 1.0, come
-  back in 1.1 (Mark, 2026-11-21).** *Open, before 1.0.* It needs more testing
+  back in 1.1 (Mark, 2026-11-21).** *DONE 2026-11-30: `serial_ports.NETWORK_RIG
+  = False`; a `socket://` port is refused like any other port that can't be
+  used ("not a serial port"). Nobody has one saved (Mark), so no special
+  message on start-up; the README no longer mentions it. True turns it back on.*
+  It needs more testing
   than there is time for before the release. For 1.0, take the network rig out
   of what the operator can choose: the Port field on Setup should accept only
   a serial port, and a saved `socket://` setting should open on Setup with a
