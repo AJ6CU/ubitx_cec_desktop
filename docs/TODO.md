@@ -1062,7 +1062,23 @@ RSPdx done 2026-11-30 (Mac, Brown and SDRoxide 1.7.4): span at 2/4/6/10 MS/s,
 rate changes picked up, RF gain = LNA state (Brown needed its #797 for the
 read-back; the knob steps by the LNA's own steps). See the help's SDRplay
 note. Still open, for 1.1: an Airspy HF+ (item 2) and the load at 10 MS/s on
-a Pi (item 3).* Nothing in uBITX CEC Desktop assumes 2.4 MS/s: the span is read from
+a Pi (item 3).* *Also done: Airspy Mini with a SpyVerter (2026-11-30, Brown
+and SDRangel: span, frequency through the converter, RF gain = LNA, LNA AGC
+shown on the knob); RSP1A in SDRangel (2026-12-01: the model's own LNA table,
+read from SDRangel's device report) and the RSPdx R2 again after it.*
+
+*Next (Mark, 2026-12-01):*
+- **RTL-SDR Blog V4** (installing now). HF through its built-in upconverter,
+  no direct sampling; a different tuner (R828D). Check in Brown and SDRangel:
+  HF heard with the setup the help gives for the V3 (the help's walkthroughs
+  are written for the V3 -- note what differs); span; RF gain -- the
+  SDRangel entry uses the R820T's 29 gain steps, check the knob lands on
+  SDRangel's own figures.
+- **Airspy HF+ Discovery** (ordered). First: does Brown list it? In
+  SDRangel it is a separate device (`AirspyHF`) with no entry in
+  sdr_controls.json yet, so RF gain will say "not available": read its device
+  settings (`curl .../device/settings`) for the attenuator / AGC fields and
+  add an entry. Then item 2 below: few span steps, re-centering while tuning. Nothing in uBITX CEC Desktop assumes 2.4 MS/s: the span is read from
 the SDR (SPECTRUM_SPAN, its \dump_caps list, or SDRangel's device
 "bandwidth"; the slider's 48 kHz–20 MHz are only bounds), and the frequency
 is the SDR program's. But only RTL dongles have been tried, and the help says
