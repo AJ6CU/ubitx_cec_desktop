@@ -39,7 +39,7 @@ VFOs shown in split and QSO logging.
 
 ### What you need
 
-<img src="../src/help/images/station.jpg" alt="The complete station: the uBITX, an RTL-SDR dongle, the antenna switch that protects it, and a laptop running uBITX CEC Desktop with the SDR program beside it" width="600">
+<img src="images/station_labeled.jpg" alt="The complete station, labeled: the uBITX with KD8CEC firmware 1.2, the USB-to-TTL adapter, the SDR dongle (RTL-SDR V4), the TX/RX antenna switch that protects the SDR, and a laptop running uBITX CEC Desktop and the SDR program" width="700">
 
 * **A uBITX** (any version) running **KD8CEC firmware 1.2**, the Nextion build
   at **57600 baud**. Ready-made files are in the
