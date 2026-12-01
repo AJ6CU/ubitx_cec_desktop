@@ -60,8 +60,9 @@ VFOs shown in split and QSO logging.
    [Releases](https://github.com/AJ6CU/ubitx_cec_desktop/releases)
    page, under **Assets** of the newest release.
 2. Unpack it and run the installer inside. It checks for Python, installs
-   everything else in a folder of its own and makes a shortcut. No
-   administrator password is needed.
+   everything else in a folder of its own and makes a shortcut. It needs no
+   administrator rights (a Mac asks for your password or Touch ID once, to let
+   the unsigned installer run).
 3. Start uBITX CEC Desktop. On the first start it opens on **Setup**: choose
    the adapter's port and press **Connect**.
 

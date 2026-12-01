@@ -459,7 +459,7 @@ The jumper sets the adapter's signal levels from its own supply. Connecting the 
   <li><b>Linux and Raspberry Pi OS:</b> <code>uBITX-CEC-Desktop-<i>version</i>-Linux.tar.gz</code></li>
 </ul>
 
-<p>Each holds a folder with the program, an installer, an uninstaller and a README. uBITX CEC Desktop runs on <b>Python 3.10 or newer, with Tk</b>, Python's window toolkit. The installer checks for it, puts uBITX CEC Desktop in a folder of its own with everything it needs, and makes a shortcut. Nothing is installed into Python itself, and no administrator password is needed, except on Linux to add a missing system package, and then only after asking.</p>
+<p>Each holds a folder with the program, an installer, an uninstaller and a README. uBITX CEC Desktop runs on <b>Python 3.10 or newer, with Tk</b>, Python's window toolkit. The installer checks for it, puts uBITX CEC Desktop in a folder of its own with everything it needs, and makes a shortcut. Nothing is installed into Python itself, and the installer needs no administrator rights. Two exceptions, both asked for: on a Mac, macOS wants your password or Touch ID once, to let the unsigned installer run; on Linux, adding a missing system package needs it.</p>
 
 <h4>Windows</h4>
 <ol>
@@ -474,7 +474,7 @@ The jumper sets the adapter's signal levels from its own supply. Connecting the 
 <ol>
   <li>If you don't have Python, install it from <a href="https://www.python.org/downloads/macos/" target="_blank">python.org</a>, version 3.10 or newer. python.org's installer includes Tk. With Homebrew's Python instead, also run <code>brew install python-tk@3.<i>x</i></code> for your version. Apple's own <code>python3</code> is too old.</li>
   <li>Double-click the zip to unpack it, then double-click <b>Install uBITX CEC Desktop.command</b>.</li>
-  <li>The first time, macOS refuses to open it (<i>"Apple could not verify…"</i>) because the script isn't signed. Click <b>Done</b>, open <b>System Settings → Privacy &amp; Security</b>, scroll down to <b>Security</b>, click <b>Open Anyway</b> next to the installer, confirm, and double-click the installer again.<br>
+  <li>The first time, macOS refuses to open it (<i>"Apple could not verify…"</i>) because the script isn't signed. Click <b>Done</b>, open <b>System Settings → Privacy &amp; Security</b>, scroll down to <b>Security</b>, and click <b>Open Anyway</b> next to the installer. macOS asks once more whether to open it: click <b>Open</b>, then give your password or Touch ID. The installer then runs by itself.<br>
   Or: open Terminal, type <code>zsh</code> and a space, drag the <code>.command</code> file into the window, and press Return.</li>
   <li>Start uBITX CEC Desktop from <b>Applications</b> (the one in your home folder), Launchpad or Spotlight: <b>uBITX CEC Desktop</b>. It opens without a warning, because the installer made it on your Mac.</li>
       </ol>

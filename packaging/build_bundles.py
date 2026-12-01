@@ -63,9 +63,10 @@ uBITX CEC Desktop {version} for macOS
 2. Double-click "Install uBITX CEC Desktop.command".
    The first time, macOS refuses ("Not Opened -- Apple could not verify..."),
    because the script is not signed. Click Done, then:
-     System Settings > Privacy & Security, scroll down to Security, click
-     "Open Anyway" next to "Install uBITX CEC Desktop.command", confirm,
-     and double-click the installer again.
+     System Settings > Privacy & Security, scroll down to Security, and
+     click "Open Anyway" next to "Install uBITX CEC Desktop.command".
+     macOS asks once more: click Open, then give your password or Touch ID.
+     The installer then runs by itself.
    (Or: open Terminal, type  zsh  and a space, drag the .command file into the
    window, and press Return.)
 3. Start the program from Applications (in your home folder), Launchpad or
