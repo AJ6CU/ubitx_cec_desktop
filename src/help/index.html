@@ -1063,7 +1063,7 @@ then restart the computer.</li>
   </li>
   <li><b>Set up the RTL-SDR</b>, in its panel:
     <ul>
-      <li><b>DS</b> (direct sampling) ticked for an <b>RTL-SDR Blog V3</b> or another plain R820T dongle, to receive HF. A V4 or V4L doesn't need it.</li>
+      <li><b>DS</b> (direct sampling) ticked for an <b>RTL-SDR Blog V3</b> or another plain R820T dongle, to receive HF. A V4 or V4L doesn't need it.<!-- FIX (2026-12-01): Mark's V4, SDRangel 8.1.0 on macOS --> <b>On a Mac,</b> SDRangel 8.1.0 receives VHF with a V4 but not HF: 20 m is only noise, with DS off. Brown receives HF with the same V4, and Brown and SDRoxide with a V4L, so use one of those for HF with a V4 or V4L on a Mac.</li>
       <li><b>DC</b> and <b>IQ</b> on: they remove the spike in the middle of the spectrum and balance the I/Q.</li>
       <li><b>Gain</b> up: near the top, to start with.</li>
       <li>The <b>sample rate</b> (SR) at 2.4 MS/s at most, as with the other programs. uBITX CEC Desktop's <b>Spectrum Span</b> slider sets the decimation (<b>Dec</b>), so leave Dec to it.</li>
