@@ -19,7 +19,12 @@ BIN="$HOME/.local/bin"
 MENU="$HOME/.local/share/applications/ubitx-cec-desktop.desktop"
 
 say()  { printf '\n%s\n' "$*"; }
-fail() { printf '\nNOT INSTALLED: %s\n' "$*" >&2; exit 1; }
+# FIX (2026-12-01): WAIT BEFORE CLOSING (Mark, Ubuntu: started by
+# double-click and "Run in Terminal", the window closed the moment the script
+# ended -- straight after the dialout question -- so its last lines, DONE and
+# "log out and back in", were never seen). As the Mac installer does.
+pause() { [ -t 0 ] && read -r -p "Press Return to close. " _ || true; }
+fail() { printf '\nNOT INSTALLED: %s\n' "$*" >&2; pause; exit 1; }
 
 # -- the wheel --------------------------------------------------------------
 shopt -s nullglob
@@ -112,4 +117,5 @@ say "DONE. $APP is installed.
   Settings stay in ~/.ubitx_cec_desktop, the logbook where Setup puts it (both kept by the uninstaller)."
 case ":$PATH:" in *":$BIN:"*) ;; *) say "(~/.local/bin is not on your PATH yet; it usually is after logging in again.)";; esac
 [ -n "$NOTE" ] && say "$NOTE"
+pause
 exit 0

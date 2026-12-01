@@ -86,6 +86,7 @@ uBITX CEC Desktop {version} for Linux (and Raspberry Pi OS)
 
 1. Unpack this folder:   tar xzf uBITX-CEC-Desktop-{version}-Linux.tar.gz
 2. Run the installer:    bash uBITX-CEC-Desktop-{version}/install.sh
+   (or double-click install.sh and choose "Run in Terminal")
    It checks for Python's Tk and venv packages and the 'dialout' group for
    the radio's serial port, and offers to add what is missing (with sudo).
 3. Start the program from the application menu (Internet / Ham Radio), or
