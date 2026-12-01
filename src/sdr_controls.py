@@ -208,6 +208,29 @@ def _rf_gain(entry, where, what):
     # (an SDRplay RSP's LNA), a "table" of rows -- each a frequency it is
     # "below" (the last without) and its "steps" -- and the "read_field" the
     # state is read back from. See rest_sdr._rf_steps_raw.
+    #
+    # FIX (2026-12-01): or "tables", one such table per model of the device
+    # (RSP1A, RSPdx ...), with "default_model" for a model not listed; a
+    # model may name another's table ("RSPdx-R2": "RSPdx"). SDRangel's device
+    # report names the model. See rest_sdr._rf_row.
+    tables = entry.get("tables") if isinstance(entry, dict) else None
+    if isinstance(tables, dict):
+        resolved = {}
+        for model, rows in tables.items():
+            for _ in range(4):                  # an alias, followed a few deep
+                if isinstance(rows, str):
+                    rows = tables.get(rows)
+            resolved[model] = rows
+        default = entry.get("default_model")
+        if (default not in resolved or not entry.get("read_field")
+                or not all(isinstance(rows, list) and rows
+                           and all(isinstance(r, dict) and r.get("steps") for r in rows)
+                           for rows in resolved.values())):
+            _complain(where, what, "tables need a default_model, a read_field, "
+                                   "and rows with steps for every model")
+            return None
+        tables = resolved
+        entry = dict(entry, table=tables[default])
     table = entry.get("table") if isinstance(entry, dict) else None
     if (not isinstance(entry, dict) or not entry.get("field")
             or not entry.get("per_db") or not (entry.get("steps") or table)):
@@ -221,7 +244,8 @@ def _rf_gain(entry, where, what):
             "auto": entry.get("auto"),
             "steps": tuple(sorted(entry.get("steps") or table[-1]["steps"])),
             "auto_label": entry.get("auto_label") or "AGC",
-            "read_field": entry.get("read_field"), "table": table}
+            "read_field": entry.get("read_field"), "table": table,
+            "tables": tables, "default_model": entry.get("default_model")}
 
 
 def _read(path, where):

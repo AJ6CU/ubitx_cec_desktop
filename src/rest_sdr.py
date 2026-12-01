@@ -769,6 +769,16 @@ class RestSDR:
         if spec and isinstance(hardware.get(spec["field"]), (int, float)):
             caps.add(RF_GAIN)
             self._rf_spec = spec
+            # FIX (2026-12-01): which model's table -- see _rf_row.
+            self._rf_model = None
+            if spec.get("tables"):
+                self._rf_model = self._device_model(client, set_index)
+                if self._rf_model in spec["tables"]:
+                    console.debug("sdr", f"[sdr] the device is an {self._rf_model}: its LNA steps")
+                else:
+                    console.warn(f"[sdr] the device's model ({self._rf_model or 'not given'}) has "
+                                 f"no LNA table here; the {spec['default_model']}'s figures "
+                                 f"are shown, and may not match SDRangel's")
             self._take_rf_gain(hardware)
         # The demodulator's own functions -- see CHANNEL_DSP. Offered where
         # this channel's settings have the function's switch.
@@ -1453,17 +1463,43 @@ class RestSDR:
     # band it has (-24 gave state 7 on 20 m), and READ as the state, shown as
     # dB from the device's table for the band -- the same figures as
     # SDRangel's own RF list. See "table" and "read_field" in sdr_controls.json.
-    def _rf_steps_raw(self):
-        """The gain steps in the field's units, lowest first, for this band."""
+    #
+    # FIX (2026-12-01): AND THE TABLE IS THE MODEL'S. The RSPdx's was shown for
+    # every RSP; an RSP1A's LNA on HF has 7 states (0, -6, ... -61 dB), not
+    # the RSPdx's 19-20, so its figures were wrong and most 3 dB clicks did
+    # nothing. SDRangel's device report names the model ("RSP1A"); see
+    # _device_model. Rows are in state order -- an RSP1's are not monotonic
+    # (0, -24, -19, -43), so a state is never found by sorting.
+    def _rf_row(self):
+        """The gain of each state, state 0 first, for this model and band; or None."""
         spec = self._rf_spec
-        table = spec.get("table")
+        tables = spec.get("tables") or {}
+        table = tables.get(getattr(self, "_rf_model", None)) or spec.get("table")
         if not table:
-            return spec["steps"]
+            return None
         freq = getattr(self, "_rf_freq", None) or 0
         for row in table:
             if row.get("below") is None or freq < row["below"]:
-                return tuple(sorted(row["steps"]))
-        return tuple(sorted(table[-1]["steps"]))
+                return list(row["steps"])
+        return list(table[-1]["steps"])
+
+    def _rf_steps_raw(self):
+        """The gain steps in the field's units, lowest first, for this band."""
+        row = self._rf_row()
+        return tuple(sorted(set(row))) if row else self._rf_spec["steps"]
+
+    def _device_model(self, client, set_index):
+        """FIX (2026-12-01): the model SDRangel's device report names, or None."""
+        try:
+            report = client.get(f"/deviceset/{set_index}/device/report")
+        except ConnectionLost:
+            raise
+        except Exception:
+            return None
+        for block in (report or {}).values() if isinstance(report, dict) else ():
+            if isinstance(block, dict) and isinstance(block.get("deviceType"), str):
+                return block["deviceType"]
+        return None
 
     def rf_gain_range(self):
         """(lowest, highest) RF gain in dB, or None without one."""
@@ -1517,7 +1553,7 @@ class RestSDR:
             if isinstance(hardware.get("centerFrequency"), (int, float)):
                 self._rf_freq = hardware["centerFrequency"]
             state = hardware.get(spec["read_field"])
-            row = sorted(self._rf_steps_raw(), reverse=True)    # state 0 the most gain
+            row = self._rf_row() or []          # FIX (2026-12-01): in state order
             gain = row[state] if isinstance(state, int) and 0 <= state < len(row) else None
         if isinstance(gain, (int, float)):
             db = gain / spec["per_db"]

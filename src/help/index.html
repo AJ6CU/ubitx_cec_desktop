@@ -584,7 +584,7 @@ bash uBITX-CEC-Desktop-<i>version</i>/install.sh</code></pre></li>
   <li><b>In SDRoxide Brown,</b> the RF gain knob needs Brown's fix for reading the LNA back (Brown PR #797). In earlier versions the knob changes the gain, then jumps back to the old figure.</li>
   <!-- FIX (2026-11-30): the RSPdx in SDRangel (Mark) -->
   <li><b>In SDRangel on a Mac,</b> the RSP isn't listed until SDRangel can find SDRplay's library. In Terminal: <code>sudo ln -s /usr/local/lib/libsdrplay_api.so.3 /Applications/SDRangel.app/Contents/Frameworks/libsdrplay_api.so.3</code>, then restart SDRangel. Do it again after each SDRangel update.</li>
-  <li><b>In SDRangel,</b> the RF gain knob shows the LNA in dB, the same figures as SDRangel's own <span class="ui">RF</span> list, which change with the band. The figures are the RSPdx's; with another RSP model the gain is still set correctly, but the figure shown may differ from SDRangel's.</li>
+  <li><b>In SDRangel,</b> the RF gain knob shows the LNA in dB, the same figures as SDRangel's own <span class="ui">RF</span> list, which change with the band. Each click is one of the LNA's own steps, for the RSP model and the band in use<!-- FIX (2026-12-01): per model (Mark's RSP1A, RSP1B) -->: an RSP1A has 7 on HF, from 0 to −61 dB; an RSPdx has 19 or 20, mostly 3 dB apart.</li>
 </ul>
 </div>
 
