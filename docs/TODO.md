@@ -157,7 +157,9 @@ or a running copy:
    (mainwindow.cpp, configurationsdialog.ui): Preferences → Configurations…,
    the first button under the list ("Save current workspaces configuration
    as new configuration"), a group and a description; the load button
-   brings it back. Worth a glance in SDRangel 8.1.0 to see it matches.
+   brings it back. Checked in SDRangel 8.1.0 (Mark, 2026-12-01): works; on a
+   Mac it's under the SDRangel menu (beside the Apple menu) as Preferences…,
+   not in the menu called Preferences -- the help says so.
 4. *Gqrx*: done (2026-11-20). It keeps remote control on over a restart; the
    help says so.
 5. *The grid* ("What each program lets you control"):
