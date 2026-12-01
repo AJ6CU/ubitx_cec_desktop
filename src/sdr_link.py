@@ -39,6 +39,7 @@ changes, follow() does not send it straight back. The controller has its own
 share of this -- see its set_frequency_hz and set_mode.
 """
 import console
+import sys
 import globalvars as gv
 from time import sleep, monotonic
 
@@ -602,6 +603,12 @@ class SDR_Link:
         if self.connected:
             return
         if self.connect(quiet=True):
+            # FIX (2026-12-01): a program started here may have come to the
+            # front as it opened (Mark, on the Mac: its menu bar, not ours);
+            # once it answers, this program is put back in front, once.
+            if self.started_here and sys.platform == "darwin":
+                import mac_app_name
+                mac_app_name.bring_to_front()
             return                      # connect() looks again by itself
         if attempts <= 1:
             if getattr(self.controller, "last_failure", None) == "nothing to tune":

@@ -34,14 +34,14 @@ def run(system, override):
 @case("an .app path on the Mac is opened as that application")
 def _():
     (handle, note), ran, popened = run("darwin", app)
-    assert ran == [["open", "-a", app]] and not popened, (ran, popened)
+    assert ran == [["open", "-g", "-a", app]] and not popened, (ran, popened)
     assert handle is not None and handle.pid == 4242, note
     assert note == "started sdroxide-Brown.app", note
 
 @case("a trailing slash or ~ still counts")
 def _():
     (handle, note), ran, _ = run("darwin", app + "/")
-    assert ran == [["open", "-a", app]], ran
+    assert ran == [["open", "-g", "-a", app]], ran
 
 @case("an ordinary program path is still run directly")
 def _():

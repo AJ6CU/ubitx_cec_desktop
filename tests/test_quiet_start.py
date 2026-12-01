@@ -48,7 +48,8 @@ def link(answer_after):
         return False
     me = types.SimpleNamespace(connected=False, root=Root(), connect=connect,
                                controller=types.SimpleNamespace(last_failure="unreachable"),
-                               profile=types.SimpleNamespace(name="SDRangel"), tries=tries)
+                               profile=types.SimpleNamespace(name="SDRangel"), tries=tries,
+                               started_here=False)   # FIX (2026-12-01): read once connected
     me.connect_when_ready = lambda *a, **k: sdr_link.SDR_Link.connect_when_ready(me, *a, **k)
     return me
 

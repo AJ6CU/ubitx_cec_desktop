@@ -335,14 +335,18 @@ def start(profile, override=""):
              and getattr(profile, "bundle_id", ""))
     if bundle or by_id or (_system() == "darwin" and profile.launch_as_application
                            and profile.app_name and not override):
+        # FIX (2026-12-01): OPENED BEHIND, "open -g" (Mark, testing 1.0rc1:
+        # the SDR program, started after uBITX CEC Desktop, came to the front
+        # and the menu bar was its, not ours). Its window still opens; it just
+        # doesn't take the front from the program that started it.
         if bundle:
-            what, command = bundle, ["open", "-a", bundle]
+            what, command = bundle, ["open", "-g", "-a", bundle]
             bundle_id = _bundle_id_of_app(bundle) or getattr(profile, "bundle_id", "")
         elif by_id:
-            what, command = profile.app_name or profile.bundle_id, ["open", "-b", profile.bundle_id]
+            what, command = profile.app_name or profile.bundle_id, ["open", "-g", "-b", profile.bundle_id]
             bundle_id = profile.bundle_id
         else:
-            what, command = profile.app_name, ["open", "-a", profile.app_name]
+            what, command = profile.app_name, ["open", "-g", "-a", profile.app_name]
             bundle_id = ""
         try:
             subprocess.run(command, check=True,

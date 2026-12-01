@@ -61,3 +61,35 @@ def set_app_name(name):
         return done
     except Exception:
         return False
+
+
+def bring_to_front():
+    """
+    FIX (2026-12-01): this program to the front again, as macOS's active
+    application -- after an SDR program it started has taken the front (a Qt
+    program can activate itself even when opened behind). macOS only;
+    best-effort. True if it was asked.
+    """
+    if sys.platform != "darwin":
+        return False
+    try:
+        import ctypes
+        import ctypes.util
+        objc = ctypes.cdll.LoadLibrary(ctypes.util.find_library("objc"))
+        ctypes.cdll.LoadLibrary(ctypes.util.find_library("AppKit"))
+        objc.objc_getClass.restype = ctypes.c_void_p
+        objc.objc_getClass.argtypes = [ctypes.c_char_p]
+        objc.sel_registerName.restype = ctypes.c_void_p
+        objc.sel_registerName.argtypes = [ctypes.c_char_p]
+        send = ctypes.cast(objc.objc_msgSend, ctypes.c_void_p).value
+        send0 = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)(send)
+        send_bool = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_void_p,
+                                     ctypes.c_bool)(send)
+        app = send0(objc.objc_getClass(b"NSApplication"),
+                    objc.sel_registerName(b"sharedApplication"))
+        if not app:
+            return False
+        send_bool(app, objc.sel_registerName(b"activateIgnoringOtherApps:"), True)
+        return True
+    except Exception:
+        return False

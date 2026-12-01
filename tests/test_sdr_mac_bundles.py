@@ -120,7 +120,7 @@ def _():
     try:
         started, note = sdr_launcher.start(profile("sdroxide-brown"), BROWN_APP)
         assert started is not None, note
-        assert ["open", "-a", BROWN_APP] in calls, calls
+        assert ["open", "-g", "-a", BROWN_APP] in calls, calls
         assert getattr(started, "bundle_id", None) == BROWN_ID, getattr(started, "bundle_id", None)
         assert started.pid == 202, started.pid
     finally:
@@ -136,7 +136,7 @@ def _():
     fake_psutil(Proc(202, BROWN_EXE))
     try:
         started, note = sdr_launcher.start(profile("sdroxide-brown"), "")
-        assert ["open", "-b", BROWN_ID] in calls, calls
+        assert ["open", "-g", "-b", BROWN_ID] in calls, calls
         assert started is not None and started.pid == 202, note
     finally:
         sdr_launcher.subprocess.run = real
