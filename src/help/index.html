@@ -200,7 +200,11 @@
     <li><b>With an SDR on the same antenna: a transmit/receive (T/R) antenna switch. This is required, not optional.</b> Without one, the uBITX's transmit power goes straight into the SDR and burns out its input the first time you transmit. A switch such as <a href="https://www.amazon.com/Antenna-Sharer-Transceiver-Switch-Device/dp/B0FFM8M41H" target="_blank"> this one</a> connects the SDR to the antenna while you receive and disconnects it while the uBITX transmits. See <a href="#tr-switch">Protecting the SDR</a>.</li>
 </ul>
     <figure class="missing">
-  <img src="images/station.jpg" alt="The complete station: the uBITX, the SDR dongle, the antenna switch and a laptop running uBITX CEC Desktop" onerror="this.parentNode.classList.add('missing')" onload="this.parentNode.classList.remove('missing')">
+  <!-- FIX (2026-12-01): the station photo labeled, with a dark copy for dark mode (Mark) -->
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/station_labeled_dark.jpg">
+    <img src="images/station_labeled_light.jpg" alt="The complete station, labeled: the uBITX with KD8CEC firmware 1.2, the USB-to-TTL adapter, the SDR dongle (RTL-SDR V4), the TX/RX antenna switch that protects the SDR, and a laptop running uBITX CEC Desktop and the SDR program" onerror="this.closest('figure').classList.add('missing')" onload="this.closest('figure').classList.remove('missing')">
+  </picture>
   <div class="ph">Photo to come: the complete station.</div>
   <figcaption>The complete station: the uBITX, an RTL-SDR dongle, the antenna switch that protects it (see <a href="#tr-switch">Protecting the SDR</a>), and a laptop running uBITX CEC Desktop with the SDR program beside it.</figcaption>
 </figure>
@@ -1413,7 +1417,7 @@ then restart the computer.</li>
   // A screenshot that is there replaces its placeholder; one that is not
   // leaves it. (onerror/onload above do the same for each image.)
   document.querySelectorAll('figure img').forEach(function (img) {
-    if (img.complete && img.naturalWidth > 0) img.parentNode.classList.remove('missing');
+    if (img.complete && img.naturalWidth > 0) img.closest('figure').classList.remove('missing');
   });
 </script>
 </body>
