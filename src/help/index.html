@@ -491,7 +491,7 @@ The jumper sets the adapter's signal levels from its own supply. Connecting the 
 tar xzf uBITX-CEC-Desktop-<i>version</i>-Linux.tar.gz
 bash uBITX-CEC-Desktop-<i>version</i>/install.sh</code></pre></li>
   <li>The installer checks for Python's Tk and venv packages (<code>python3-tk</code>, <code>python3-venv</code>), and for your membership of the <code>dialout</code> group, which lets you open the radio's serial port. It offers to add whatever is missing, using <code>sudo</code>. If it adds you to <code>dialout</code>, log out and in again before starting uBITX CEC Desktop.</li>
-  <li>Start uBITX CEC Desktop from the application menu (Internet or Ham Radio), or type <code>ubitx-cec-desktop</code>.</li>
+  <li>Start uBITX CEC Desktop from the application menu (Sound &amp; Video, or Ham Radio where your desktop has it), or type <code>ubitx-cec-desktop</code>.</li>
 </ol>
 <!-- FIX (2026-12-01): the desktop's scaling on Linux, and the way to set it by hand -->
 <div class="note"><b>On a high-resolution screen,</b> uBITX CEC Desktop follows the desktop's scaling. <b>On Ubuntu with fractional scaling</b> (150 %, 166 % and so on), turn <i>off</i> the scaling setting for legacy (X11) applications in Settings → Displays: Ubuntu then scales uBITX CEC Desktop itself, to the same size as your other windows. With it on, Ubuntu tells older programs like this one to draw at a whole-number scale, 200 % instead of 166 %, and the window comes out too large. To choose the size yourself, start it from a terminal with <code>UBITX_SCALE=1.3 ubitx-cec-desktop</code>, using any figure from 1 to 4.</div>

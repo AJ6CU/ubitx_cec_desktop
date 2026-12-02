@@ -89,7 +89,7 @@ Comment=Control a uBITX (KD8CEC firmware) alongside an SDR
 Exec="$VENV/bin/ubitx-cec-desktop"
 Icon=$PKG/icons/icon_256.png
 Terminal=false
-Categories=Network;HamRadio;
+Categories=AudioVideo;Audio;HamRadio;
 DESKTOP
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$(dirname "$MENU")" >/dev/null 2>&1
 
