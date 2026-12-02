@@ -2737,7 +2737,15 @@ class UbitxCecDesktop(sCTk):
             served = help_server.url_for(os.path.dirname(os.path.abspath(self.HELP_FILE)),
                                          section=section)
             if served:
-                webbrowser.open(served)
+                # FIX (2026-12-01): A NEW WINDOW, AND THIS ONE STEPS BACK
+                # (Mark, Ubuntu on Wayland: Firefox opened the help behind
+                # everything). GNOME won't let a program bring another to the
+                # front, so a tab in Firefox's existing window stayed wherever
+                # that window was. A new window is placed as a new window, and
+                # this one lowers itself -- which it may do -- so the help
+                # isn't under it. A click on it brings it back as usual.
+                webbrowser.open_new(served)
+                self.after(800, self.lower)
                 return
         webbrowser.open(url + (f"#{section}" if section else ""))
 
