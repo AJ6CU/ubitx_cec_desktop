@@ -143,23 +143,5 @@
         "win32": ["C:\\Program Files\\sdroxide-brown\\sdroxide.exe"],
         "linux": ["sdroxide"]
     }
-},
-
-    "rigctld": {
-        "name": "rigctld (Hamlib)",
-        "protocol": "rigctl",
-        "port": 4532,
-        "modes": {"LSB": "LSB", "USB": "USB", "CWL": "CWR", "CWU": "CW"},
-        "self_describing": true,
-        "signal_unit": "S9dB",
-        "volume_range": [0.0, 1.0],
-        "squelch_range": [0.0, 1.0],
-        "process_names": ["rigctld", "rigctld.exe"],
-        "paths": {
-            "darwin": ["rigctld"],
-            "win32": ["rigctld.exe"],
-            "linux": ["rigctld"]
-        },
-        "needs_command_line": true
-    }
+}
 }

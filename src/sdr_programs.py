@@ -302,7 +302,10 @@ PROFILES["none"] = NONE
 # Entries that no longer exist, and what a setting naming one now means.
 # Without this a saved "sdrangel-rigctl" would fall through to SDR++ below --
 # the wrong program, silently.
-RETIRED = {"sdrangel-rigctl": "sdrangel"}
+# FIX (2026-12-04): "rigctld" (a plain Hamlib rigctld) is no longer offered --
+# it was never tested against a real one. A saved setting naming it means no
+# SDR, so the operator picks one, rather than SDR++ by surprise.
+RETIRED = {"sdrangel-rigctl": "sdrangel", "rigctld": "none"}
 
 
 def profile_for(setting):

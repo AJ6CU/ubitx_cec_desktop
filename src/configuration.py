@@ -284,7 +284,7 @@ class ConfigurationManager:
     # ------------------------------------------------------------------
     def get_sdr_software(self) -> str:
         """
-        Which SDR program: "sdr++", "gqrx", "rigctld" -- or "none".
+        Which SDR program: a key of sdr_programs.json ("sdroxide-brown", "sdr++", ...) -- or "none".
 
         "none" is how the operator says there is no SDR, and the only way:
         the old separate "SDR" switch is gone, because a switch and a name
