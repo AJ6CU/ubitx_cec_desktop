@@ -9,6 +9,8 @@ follows; click a signal on the SDR's waterfall and the radio tunes to it.
 
 By Mark Hatch, AJ6CU. GPL v3.
 
+**Watch the demo:** [uBITX CEC Desktop in ten minutes](https://youtu.be/i3SgWCp2lnM) on YouTube.
+
 ### Why it's worth it
 
 What an SDR beside your uBITX gives you, depending on the SDR program:
