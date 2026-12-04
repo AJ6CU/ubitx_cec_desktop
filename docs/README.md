@@ -9,7 +9,7 @@ follows; click a signal on the SDR's waterfall and the radio tunes to it.
 
 By Mark Hatch, AJ6CU. GPL v3.
 
-**Watch the demo:** [uBITX CEC Desktop in ten minutes](https://youtu.be/i3SgWCp2lnM) on YouTube.
+**Watch the demo:** [uBITX CEC Desktop in ten minutes](https://youtu.be/i3SgWCp2lnM) on YouTube. On a smaller screen, see [Arranging the Windows](https://youtu.be/q9wRnVbvEuo).
 
 ### Why it's worth it
 
