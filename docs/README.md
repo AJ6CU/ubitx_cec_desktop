@@ -13,9 +13,9 @@ By Mark Hatch, AJ6CU. GPL v3.
 
 <table>
 <tr>
-<td align="center" width="33%"><a href="https://youtu.be/i3SgWCp2lnM"><img src="images/video-demo.jpg" width="280" alt="Play the demo: uBITX CEC Desktop, a big-screen front panel with an SDR receiver"></a><br>The demo, in ten minutes</td>
-<td align="center" width="33%"><a href="https://youtu.be/q9wRnVbvEuo"><img src="images/video-arranging-windows.jpg" width="280" alt="Play: arranging the windows to fit a smaller screen"></a><br>Arranging the windows on a smaller screen</td>
-<td align="center" width="33%"><img src="images/video-how-it-works-soon.jpg" width="280" alt="How it works: coming soon"><br>How it works (coming soon)</td>
+<td align="center" width="33%"><a href="https://youtu.be/i3SgWCp2lnM"><img src="images/video-demo.jpg" width="280" alt="Play the demo: uBITX CEC Desktop, a big-screen front panel with an SDR receiver"></a><br>The demo,<br>in ten minutes</td>
+<td align="center" width="33%"><a href="https://youtu.be/q9wRnVbvEuo"><img src="images/video-arranging-windows.jpg" width="280" alt="Play: arranging the windows to fit a smaller screen"></a><br>Arranging the windows<br>on a smaller screen</td>
+<td align="center" width="33%"><img src="images/video-how-it-works-soon.jpg" width="280" alt="How it works: coming soon"><br>How it works<br>(coming soon)</td>
 </tr>
 </table>
 
