@@ -1,6 +1,6 @@
 # uBITX CEC Desktop: items for RC3
 
-Collected 2026-12-01 to 2026-12-04, from the RC2 tests and from recording and reviewing the demo video.
+Collected 2026-12-01 to 2026-12-05, from the RC2 tests and from recording and reviewing the videos.
 
 ## Already in main (patches 0025, 0026)
 - **Linux help window:** the help opens in a new browser window and the app lowers itself (GNOME on Wayland kept Firefox behind). Still to check on Ubuntu.
@@ -27,7 +27,7 @@ Collected 2026-12-01 to 2026-12-04, from the RC2 tests and from recording and re
    - Add a line to the help's band-picker section.
 9. **Help: a tuning tip, coarse and fine.** Add to the help's tuning section: leave the app's dial on the hundreds digit for the bigger moves, get close, then fine-tune with the radio's own knob, which always moves the tens digit (10 Hz a step, because connecting sets the radio's step to its finest). From Mark, while recording scene 3.
 10. **CW: which frequency the big numbers show (to decide).** In CW without split, RX shows the dial (14.026.000) and TX shows 700 Hz away (14.025.300, "−700 Hz cw tone"), which looks odd since both are one signal. Most transceivers show one number in CW: the transmitted carrier, which is also the frequency of a station you've tuned to your sidetone pitch. Option: in CW, show the carrier frequency as the main figure on both sides, so they agree without split, and keep the dial setting as small print. Ties in with item 3. From Mark, reviewing the video.
-11. **Help: link the videos.** In the help's introduction, show the videos the way the README does (patches 0032, 0033): title-card thumbnails for the demo (https://youtu.be/i3SgWCp2lnM), Arranging Windows (https://youtu.be/q9wRnVbvEuo) and How it works (once uploaded), plus the playlist (https://www.youtube.com/playlist?list=PLIH5yDktRyKs). In the help, the links open in a new tab (`target="_blank"`), which GitHub's README can't do. Then rebuild the PDF.
+11. **Help: link the videos.** In the help's introduction, show the videos the way the README does (patches 0032–0034): title-card thumbnails for the demo (https://youtu.be/i3SgWCp2lnM), Arranging Windows (https://youtu.be/q9wRnVbvEuo) and How it works (https://youtu.be/LO7_lAquv5Y), plus the playlist (https://www.youtube.com/playlist?list=PLIH5yDktRyKs). In the help, the links open in a new tab (`target="_blank"`), which GitHub's README can't do. Then rebuild the PDF.
 
 ## Not bugs, noted
 - NB has no effect on steady CW carriers, which is correct. The spectrum shows the signal before the receiver's processing.
