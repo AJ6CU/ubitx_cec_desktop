@@ -1184,7 +1184,14 @@ then restart the computer.</li>
 <p>If the program isn't where uBITX CEC Desktop expects it, set its location in <span class="ui">SDR settings…</span>; "custom location set" then shows beside Connect.</p>
 
 <!-- FIX (2026-11-20): any scan started in the SDR, not only SDRoxide's PANO (Mark). Don't use, for now: see docs/PANO.md -->
-<div class="note" id="sdr-scanner"><b>Don't use the SDR program's own scanner while it's connected.</b> A scan run inside the SDR program, such as SDRoxide's and Brown's <b>SCAN</b> (including SDRoxide's <b>PANO</b>) or SDR++'s Scanner, moves the program's frequency from step to step. uBITX CEC Desktop takes each step for you tuning, and follows: the uBITX is tuned along with each step, or the scan stops after a step or two. Scan with uBITX CEC Desktop's own <a href="#channels">Channels</a> instead: there, the uBITX leads and the SDR follows.</div>
+<!-- FIX (2026-12-15): Brown's SCAN works now -- it says when it scans (u SCANNING, Brown PR #769), and uBITX CEC Desktop leaves the scan alone. See docs/PANO.md -->
+<div class="note" id="sdr-scanner"><b>Don't use the SDR program's own scanner while it's connected, except Brown's.</b> A scan run inside the SDR program, such as SDRoxide's <b>SCAN</b> (including its <b>PANO</b>) or SDR++'s Scanner, moves the program's frequency from step to step. uBITX CEC Desktop takes each step for you tuning, and follows: the uBITX is tuned along with each step, or the scan stops after a step or two. Scan with uBITX CEC Desktop's own <a href="#channels">Channels</a> instead: there, the uBITX leads and the SDR follows.
+<p><b>SDRoxide Brown 2.3.0.6.1 or later</b> tells uBITX CEC Desktop when its <b>SCAN</b> is running, so its scanner works:</p>
+<ul>
+  <li>While Brown scans, the uBITX stays where it is, including while the scan holds on a busy channel.</li>
+  <li>When you stop the scan, the uBITX goes to the frequency and mode the scan stopped on.</li>
+  <li>Tuning the uBITX during a scan stops Brown's scan, and Brown follows the uBITX, as usual.</li>
+</ul></div>
 <!-- FIX (2026-11-21): the SDR's memories are separate (Mark) -->
 <div class="note" id="sdr-memories"><b>The SDR program's memories are separate.</b> The memories, bookmarks or frequency lists you keep in the SDR program (SDRoxide's and Brown's memories, Gqrx's bookmarks, SDR++'s frequency manager) aren't connected to uBITX CEC Desktop's <a href="#channels">Channels</a>, not yet. Clicking one tunes the SDR, and uBITX CEC Desktop follows as it does for any tuning, but they don't appear in Channels, and Channels don't appear there.</div>
 
@@ -1299,7 +1306,7 @@ then restart the computer.</li>
 </ul>
 
 <h3>Scanning</h3>
-<p>Scan here, not with the SDR program's own scanner: see <a href="#sdr-scanner">Don't use the SDR program's own scanner</a>.</p>
+<p>Scan here, not with the SDR program's own scanner (Brown's excepted): see <a href="#sdr-scanner">Don't use the SDR program's own scanner</a>.</p>
 <p><span class="ui">▶ Scan</span> steps through the set, <span class="ui">seconds on each</span>. With <span class="ui">hold on S</span>[n] ticked, a channel whose signal reaches that S-level is held while it lasts and left 3 seconds after it drops. <span class="ui">⏭ Skip</span> moves on now, held or not. Without a signal reading (SDR++), the scan goes by time only.</p>
 
 <div class="note"><b>Undoing a session's edits.</b> Channel-set edits save at once, with no undo. Before a session's first change uBITX CEC Desktop keeps the file as it was, as <code>channels.json.bak</code> in <code>~/.ubitx_cec_desktop/</code>. To go back: quit uBITX CEC Desktop, copy <code>channels.json.bak</code> over <code>channels.json</code>, and start again.</div>

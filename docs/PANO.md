@@ -5,6 +5,19 @@ uBITX CEC Desktop to the SDR) tells users not to run the SDR program's own
 scanner while uBITX CEC Desktop is connected, and to scan with uBITX CEC
 Desktop's own Channels instead, where the uBITX leads and the SDR follows.
 
+**Update 2026-12-15: both fixes are in the app, to check at the station.**
+- Fix 1 (`sdr_link.py`, `ASKED_WINDOW_SECONDS`): the rig's late report of an
+  earlier request from the SDR is not sent back.
+- Fix 2: Brown's `u SCANNING` (its PR #769, in Brown 2.3.0.6.1 and later) is
+  probed at connect and read first in every poll. While it reads 1 the scan's
+  frequency and mode steps are not asked of the rig; when it drops to 0 the rig
+  is asked for where the scan stopped. Tuning the rig during a scan still
+  reaches the SDR (which stops Brown's scan).
+- Tests: `tests/test_scan_follow.py`, 12 cases (8 fail without the change).
+- The help now says Brown's SCAN works; the others stay "don't use".
+- Held back until the station test: a "holding" state, and the same request to
+  upstream SDRoxide (which also has PANO).
+
 ## Not only PANO
 
 PANO is where it was found, but any scanner inside the SDR program does the
