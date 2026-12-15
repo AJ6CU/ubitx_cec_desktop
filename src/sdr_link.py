@@ -49,7 +49,7 @@ from rigctl_sdr import RigctlSDR, VFO_AB
 from rest_sdr import RestSDR
 from sdr_programs import (profile_for, CW_EITHER, FILTER, VOLUME, MUTE, SQUELCH, SIGNAL,
                           AGC, NR, NOTCH, NB, CW_PEAK, SQUELCH_SWITCH, RF_GAIN,
-                          BANDWIDTH, DECODER, RIT, SPLIT)
+                          BANDWIDTH, DECODER, RIT, SPLIT, SCAN_STATE)
 
 # FIX: how long a RIT change asked of the rig because the SDR changed waits
 # for the rig to confirm it. Past this the rig is taken as having said no, and
@@ -95,6 +95,20 @@ SPLIT_TX_GRACE_SECONDS = 0.4
 # given the rig's.
 VFO_RIT_QUIET_SECONDS = 4.0
 
+# FIX (2026-12-15): LATE CONFIRMATIONS FROM THE RIG (docs/PANO.md, Fix 1).
+# Tuned twice in the SDR faster than the uBITX answers -- two quick clicks on
+# the waterfall, or a scanner stepping in the SDR -- the rig's report of the
+# FIRST frequency arrives after the second was asked. follow() saw a receive
+# frequency that was not the latest sent, took it for a move made at the rig,
+# and sent it to the SDR: the SDR bounced back to the first click, and an SDR
+# scan was stopped (SDRoxide's PANO, Mark, 2026-11-19/20). So the frequencies
+# asked of the rig from the SDR in the last ASKED_WINDOW_SECONDS are kept, and
+# a report of one of them that is not the latest is the rig catching up, not
+# the operator: it is not sent back. The list is cleared when the latest is
+# confirmed. Past the window the rig leads again, so a rig that never reaches
+# the latest (refused, a band limit) is followed as before.
+ASKED_WINDOW_SECONDS = 1.5
+
 
 class SDR_Link:
     """Keeps SDR++ and the rig in step through the shared RadioModel."""
@@ -136,6 +150,9 @@ class SDR_Link:
         # FIX: a QSY made in the SDR with RIT on, waiting for the rig to
         # leave RIT -- see _from_sdr_frequency.
         self._qsy = None
+        # FIX (2026-12-15): frequencies asked of the rig from the SDR, with
+        # when -- see ASKED_WINDOW_SECONDS.
+        self._asked_hz = []
 
         # Called with True or False when the connection comes or goes, so
         # the interface can say so. Set by the owner.
@@ -247,6 +264,7 @@ class SDR_Link:
         self.controller.on_signal = lambda level: self._signal_changed()
         self.controller.on_decoded = self._decoded_text
         self.controller.on_disconnect = self._lost
+        self.controller.on_scanning = self._from_sdr_scanning   # FIX (2026-12-15)
         self._sent_hz = None            # FIX: was _sent_frequency, which nothing reads
         self._sent_mode = None
         self._sent_vfo = None           # FIX (2026-11-06): see _follow_vfos
@@ -258,6 +276,7 @@ class SDR_Link:
         self._sent_split = None         # FIX (2026-11-10): see _follow_split
         self._split_asked = None
         self._qsy = None
+        self._asked_hz = []             # FIX (2026-12-15): see ASKED_WINDOW_SECONDS
         self._rig_mode_asked = None     # see RIG_MODE_PENDING_SECONDS
         self._rig_mode_asked_at = 0.0
         console.debug("sdr", f"[sdr] now set up for {self.profile.name}")
@@ -319,6 +338,7 @@ class SDR_Link:
         self.controller.on_signal = lambda level: self._signal_changed()
         self.controller.on_decoded = self._decoded_text
         self.controller.on_disconnect = self._lost
+        self.controller.on_scanning = self._from_sdr_scanning   # FIX (2026-12-15)
 
         if not self.controller.connect(host, port):
             # RestSDR says why; rigctl can only fail to answer. "Nothing to
@@ -349,6 +369,7 @@ class SDR_Link:
         self._sent_split = None         # FIX (2026-11-10): see _follow_split
         self._split_asked = None
         self._qsy = None
+        self._asked_hz = []             # FIX (2026-12-15): see ASKED_WINDOW_SECONDS
         self._rig_mode_asked = None     # see RIG_MODE_PENDING_SECONDS
         self._rig_mode_asked_at = 0.0
         self.follow()
@@ -668,6 +689,15 @@ class SDR_Link:
             # the model holds where the rig WAS -- and sending that would put
             # the SDR back where the operator just left.
             pass
+        elif hz and hz == self._sent_hz:
+            # FIX (2026-12-15): the latest asked is confirmed; any older ones
+            # still on their way are no longer late -- see _late_confirmation.
+            self._asked_hz = []
+        elif hz and self._late_confirmation(hz):
+            # FIX (2026-12-15): the rig catching up with an earlier request
+            # from the SDR, not a move made at the rig -- see
+            # ASKED_WINDOW_SECONDS. Sent back, it undid the newer one.
+            pass
         elif hz and hz != self._sent_hz:
             self._sent_hz = hz
             # After a band change, the new band FRAMED -- see frame_band.
@@ -730,6 +760,14 @@ class SDR_Link:
         that when the rig confirms it and follow() runs, it is not sent back.
         """
         hz = int(hz)
+        # FIX (2026-12-15): A STEP OF THE SDR'S OWN SCANNER, not the operator
+        # tuning -- see _from_sdr_scanning. Not asked of the rig, and
+        # _sent_hz is left alone: set to the scan's step, follow() would see
+        # the rig "move" away from it and send the rig's frequency back,
+        # which stops the scan. FIRST, before the VFO checks below, which
+        # clear _sent_hz.
+        if self._sdr_scanning():
+            return
         # FIX (2026-11-06): a VFO switch in the SDR changes its frequency
         # too -- to the other VFO's. That is not a QSY: while the rig is
         # switching, the reading is the other VFO's and is ignored.
@@ -765,7 +803,60 @@ class SDR_Link:
             self._qsy = (hz, monotonic(), False)
             self._rig.toggle_rit_for_operator()   # FIX (2026-11-08): the app's own in split
             return
+        # FIX (2026-12-15): noted, so the rig's late report of it is known --
+        # see ASKED_WINDOW_SECONDS. Exactly what follow() compares:
+        # role_frequency("rx"), which with RIT off (this path) is hz.
+        # getattr: a link made without __init__ (the tests) has none yet.
+        self._asked_hz = getattr(self, "_asked_hz", []) + [(hz, monotonic())]
         self._rig.set_role_frequency("rx", hz)
+
+    def _late_confirmation(self, hz):
+        """
+        FIX (2026-12-15): True if the rig's receive frequency `hz` is one
+        asked of it from the SDR within ASKED_WINDOW_SECONDS that is NOT the
+        latest -- the rig catching up, not the operator. See
+        ASKED_WINDOW_SECONDS.
+        """
+        if self._sent_hz is None:
+            return False                # the rig leads anyway
+        now = monotonic()
+        self._asked_hz = [(f, at) for f, at in getattr(self, "_asked_hz", [])
+                          if now - at <= ASKED_WINDOW_SECONDS]
+        return any(f == hz for f, _ in self._asked_hz) and hz != self._sent_hz
+
+    def _sdr_scanning(self):
+        """FIX (2026-12-15): True while the SDR's own scanner runs -- see SCAN_STATE."""
+        return (SCAN_STATE in self.capabilities
+                and bool(getattr(self.controller, "scanning", False)))
+
+    def _from_sdr_scanning(self, on):
+        """
+        FIX (2026-12-15): THE SDR'S OWN SCANNER started or stopped (Brown's
+        `u SCANNING`, PR #769).
+
+        While it runs, its steps are not the operator tuning: the rig is left
+        where it was and nothing is sent back -- see _from_sdr_frequency and
+        _from_sdr_mode. Before, the rig was dragged to every step, and a late
+        confirmation sent back stopped the scan (docs/PANO.md).
+
+        When it stops, WHERE IT STOPPED IS TAKEN AS THE OPERATOR'S CHOICE: the
+        rig is asked for the SDR's frequency and mode, as if the operator had
+        tuned there. A scan is stopped to listen to what it found -- or by a
+        click on the waterfall, which is a tune anyway. To decide at the
+        station (Mark): whether the rig should rather stay where it was.
+
+        Tuning the rig during a scan still reaches the SDR (follow), which
+        stops the scan in Brown: the operator took over.
+        """
+        console.debug("sdr", f"[sdr] {self.profile.name}'s scan "
+                             f"{'started -- the rig stays put' if on else 'stopped'}")
+        if on:
+            return
+        c = self.controller
+        if c.mode:
+            self._from_sdr_mode(c.mode)
+        if c.frequency:
+            self._from_sdr_frequency(c.frequency)
 
     def _qsy_waiting(self):
         """
@@ -811,6 +902,11 @@ class SDR_Link:
         its own mode.
         """
         sdr_mode = str(sdr_mode).upper()
+        # FIX (2026-12-15): a MEM scan in the SDR sets each channel's mode.
+        # Not the operator's: left alone, like its frequency -- see
+        # _from_sdr_scanning, which asks for the mode the scan stopped in.
+        if self._sdr_scanning():
+            return
         if sdr_mode == self._sent_mode:
             return
 

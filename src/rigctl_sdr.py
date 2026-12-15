@@ -27,7 +27,7 @@ import globalvars as gv
 from rigctl_client import RigctlClient, ConnectionLost
 from sdr_programs import (FREQUENCY, MODE, FILTER, SIGNAL, VOLUME, SQUELCH, MUTE,
                           NB, NR, NOTCH, AGC, DECODER, RF_GAIN, RIT, SPLIT,
-                          BANDWIDTH, CW_PEAK)
+                          BANDWIDTH, CW_PEAK, SCAN_STATE)
 
 POLL_MS = 200
 
@@ -321,6 +321,10 @@ class RigctlSDR:
         self.on_dsp = None           # a switch changed in the SDR itself
         self.on_decoded = None       # decoded CW text, as it arrives
         self.on_rf_gain = None       # FIX: the RF gain changed in the SDR itself
+        # FIX (2026-12-15): the SDR's own scanner started (True) or stopped
+        # (False) -- see SCAN_STATE. `scanning` is its state as last read.
+        self.on_scanning = None
+        self.scanning = False
         self._decoder_socket = None  # listening for it, while DEC is on
 
 
@@ -519,6 +523,20 @@ class RigctlSDR:
                 else:
                     console.debug("sdr", "[sdr] no spans listed in \\dump_caps -- the span slider "
                           "steps by powers of two from the SDR's span")
+
+        # FIX (2026-12-15): WHETHER ITS SCANNER IS RUNNING -- Brown's
+        # read-only `u SCANNING` (PR #769): 1 while a MEM or RANGE scan runs,
+        # holding on a busy channel included, else 0. READ ONLY, and NOT sent
+        # back: `U SCANNING` is refused by design. A program without it
+        # answers RPRT -11, and nothing changes. Not listed in `u ?`, so it is
+        # asked by name.
+        self.scanning = False
+        if SCAN_STATE not in known_missing:
+            reply = client.query("u SCANNING")
+            state = reply.values[0].strip() if reply.ok and reply.values else None
+            if state in ("0", "1"):
+                caps.add(SCAN_STATE)
+                self.scanning = state == "1"
 
         # FIX (2026-11-06): discover VFO A/B -- see VFO_AB.
         self.active_vfo = None
@@ -1365,6 +1383,22 @@ class RigctlSDR:
         if not self.is_connected:
             return
         try:
+            # FIX (2026-12-15): WHETHER A SCAN IS RUNNING, BEFORE ANYTHING
+            # ELSE -- see SCAN_STATE. A scan starting is reported at once, so
+            # the frequency read below is already known as the scan's step. A
+            # scan ending is reported at the END of this poll, after the
+            # frequency and mode are read, so the link catches up with where
+            # the scan stopped, not where it was one poll ago.
+            scan_ended = False
+            if SCAN_STATE in self.capabilities:
+                reply = self._client.query("u SCANNING")
+                state = reply.values[0].strip() if reply.ok and reply.values else None
+                if state in ("0", "1") and (state == "1") != self.scanning:
+                    self.scanning = state == "1"
+                    if self.scanning:
+                        self._call(self.on_scanning, True)
+                    else:
+                        scan_ended = True
             # FIX (2026-11-06): WHICH VFO FIRST. A VFO chosen in the SDR changes
             # what "f" reads; reported first, the link knows the new frequency
             # is the other VFO's, not a QSY on this one.
@@ -1448,6 +1482,8 @@ class RigctlSDR:
                     and width != self.filter_width):
                 self.filter_width = width
                 self._call(self.on_filter, self.filter_width)
+            if scan_ended:
+                self._call(self.on_scanning, False)     # FIX (2026-12-15)
 
             # Its own audio level and mute, so the application's controls
             # follow a change made in the SDR -- as frequency and filter do.

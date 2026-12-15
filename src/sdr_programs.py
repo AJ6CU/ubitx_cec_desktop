@@ -71,8 +71,14 @@ RIT = "rit"
 # SPLIT
 SPLIT = "split"
 
+# FIX (2026-12-15): THE SDR SAYS WHEN ITS OWN SCANNER IS RUNNING -- Brown's
+# read-only `u SCANNING` (its PR #769). While it reads 1 the link leaves the
+# scan's steps alone -- see SDR_Link._from_sdr_scanning.
+SCAN_STATE = "scan_state"
+
 CAPABILITIES = {FREQUENCY, MODE, FILTER, SIGNAL, VOLUME, SQUELCH, MUTE, AGC, NR,
-                NOTCH, NB, CW_PEAK, SQUELCH_SWITCH, RF_GAIN, BANDWIDTH, DECODER, RIT, SPLIT}
+                NOTCH, NB, CW_PEAK, SQUELCH_SWITCH, RF_GAIN, BANDWIDTH, DECODER, RIT, SPLIT,
+                SCAN_STATE}
 
 # What a signal reading can be measured in -- see Profile.signal_unit.
 SIGNAL_UNITS = ("dBFS", "S9dB")
