@@ -1015,9 +1015,16 @@ class RolePanel(sCTkFrame):
             extra = self._app._split_note(radio) if hasattr(self._app, "_split_note") else ""
             if extra and not radio.split:
                 # FIX (2026-12-16): out of split the only extra is a passing
-                # message -- split being set up (Mark: "follows rx" flashed
-                # first, then went when split came on). The message alone.
-                self.note.configure(text=extra)
+                # message -- split being set up. Shown AS IT WILL READ IN
+                # SPLIT, so nothing moves when split comes on (Mark: first
+                # "follows rx" flashed in front of it; then, shown alone, the
+                # tone was inserted in front when split came on and pushed it
+                # right). In split the TX note starts with the CW tone, or the
+                # step in SSB -- see the branches above.
+                mode = radio.mode_of(radio.tx_vfo)
+                base = (radio.cw_offset_note(mode) if mode.startswith("CW")
+                        else f"step {self._readable_step()}")
+                self.note.configure(text=f"{base}  ·  {extra}")
             elif extra:
                 self.note.configure(text=f"{self.note.cget('text')}  ·  {extra}")
 

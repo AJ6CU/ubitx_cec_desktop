@@ -206,5 +206,8 @@ def _():
     assert "radio.frequency(other)" in body, "the VFO B figure is the dial, beside RX"
     assert "_split_note(radio)" in body, "the split note is not on the TX panel"
     assert "if extra and not radio.split:" in body, "'follows rx' would flash while split is set up"
+    pre = body.split("if extra and not radio.split:")[1].split("elif extra:")[0]
+    assert "cw_offset_note(mode)" in pre and 'f"{base}  ·  {extra}"' in pre, \
+        "before split the note must read as it will in split, or it moves when split comes on"
 
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")
