@@ -121,6 +121,10 @@ class RadioModel:
         self.active = "a"              # which VFO the rig calls primary
         self.mode_a = "USB"
         self.mode_b = "USB"
+        # FIX (2026-12-16): the frequencies above are seeds, not the rig's.
+        # True once the rig has reported one -- band memory must not take
+        # the seeded 14.000.000 USB for where you were (band_memory.py).
+        self.frequency_heard = False
 
         self.split = False
         self.rit = False
@@ -464,6 +468,7 @@ class RadioModel:
         which is vfo ("a" or "b").  If which is "p", then the active vfo is updated
         """
         hz = int(hz)
+        self.frequency_heard = True     # FIX (2026-12-16): see __init__
         if which == "a" or (which == "p" and self.active =="a"):
             self.vfo_a = hz
         else:

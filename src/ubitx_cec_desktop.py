@@ -2668,6 +2668,11 @@ class UbitxCecDesktop(sCTk):
         s = self.model
         if self.rig_state != "connected" or s.transmitting:
             return
+        # FIX (2026-12-16): not before the rig has reported a frequency: the
+        # model's seed is 14.000.000 USB, and "connected" comes with the first
+        # report of any kind -- noted, it replaced your 20 m spot with the edge.
+        if not getattr(s, "frequency_heard", True):
+            return
         if getattr(getattr(self, "scanner", None), "running", False):
             return
         try:

@@ -141,6 +141,23 @@ def _():
         go(w, "40 m")
         assert go(w, "20 m")[0] == ("f", 14_074_000), (setup, w.asked)
 
+@case("app: not noted before the rig has reported a frequency (the model's seed)")
+def _():
+    w = window(14_025_000, "CWU"); w._note_band_spot()       # a real 20 m spot
+    w.model.hz, w.model.mode = 14_000_000, "USB"            # a restart: the seed
+    w.model.frequency_heard = False
+    w._note_band_spot()
+    w.model.frequency_heard = True
+    w.model.hz, w.model.mode = 7_100_000, "LSB"; w._note_band_spot()
+    assert go(w, "20 m") == [("f", 14_025_000), ("m", "CWU")], w.asked
+
+@case("model: frequency_heard starts False and is set by a reported frequency")
+def _():
+    m = radio_model.RadioModel()
+    assert m.frequency_heard is False
+    m.set_frequency("a", 7_074_000)
+    assert m.frequency_heard is True
+
 @case("app: with RIT on, the dial where RIT was switched on is remembered")
 def _():
     w = window(14_074_300, "USB"); w.model.rit_offset = 300
