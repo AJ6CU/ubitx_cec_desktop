@@ -566,7 +566,7 @@ bash uBITX-CEC-Desktop-<i>version</i>/install.sh</code></pre></li>
   <figcaption>Choosing the radio's port.</figcaption>
 </figure>
 
-<p><b>What connecting does.</b> uBITX CEC Desktop restarts the radio, because the radio sends all of its values as it starts up, and that's how uBITX CEC Desktop learns them. It then sets the radio's tuning step to its finest, so a 10 Hz step isn't rounded away. The radio always starts on <b>VFO A</b>.</p>
+<p id="connect-does"><b>What connecting does.</b> uBITX CEC Desktop restarts the radio, because the radio sends all of its values as it starts up, and that's how uBITX CEC Desktop learns them. It then sets the radio's tuning step to its finest, so a 10 Hz step isn't rounded away. The radio always starts on <b>VFO A</b>.</p>
 
 <p>If some values don't arrive, uBITX CEC Desktop restarts the radio once or twice more to ask again. A radio that takes a few seconds to boot is waited for; one that never answers is reported as "not answering: is it switched on?".</p>
 
@@ -1212,6 +1212,7 @@ then restart the computer.</li>
 <h3>Receive and transmit</h3>
 <ul>
   <li><b>RX panel (left).</b> The frequency you're listening on. Tune with the physical knob, or click a digit and scroll over the virtual knob to change it. You can also left click on the virtual knob to move the selected digit down, or right click to move it up. <span class="ui">RIT</span> turns receive incremental tuning on; the note beside it shows the offset and the frequency you'll transmit on. <span class="ui">Lock</span> is the radio's lock: everything that would change the radio or the SDR is grayed while it's on.</li>
+  <li><b>Tip: coarse and fine.</b> Leave the app's dial on the hundreds digit for the bigger moves and get close to the signal. Then fine-tune with the radio's own knob: it always moves the tens digit, 10 Hz a step, because <a href="#connect-does">connecting</a> sets the radio's step to its finest.</li>
   <li><b>TX panel (right).</b> The frequency you'll transmit on, with <span class="ui">off air</span> / <span class="ui">on air</span>. It shows a different VFO only in split. <span class="ui">TX off</span> is KD8CEC's practice mode: the radio keys everything but the transmit relay, so nothing goes out. Use it to practice CW.</li>
   <!-- FIX (2026-12-16): RC3 items 3, 4 and 10 -->
   <li><b>In CW, RX and TX differ by the sidetone.</b> RX shows the radio's dial. TX shows where you actually transmit: one sidetone away from the dial (below it in CWU, above in CWL), which is also where a station is when you hear it at your sidetone pitch. The note under TX gives the offset, for example "−700 Hz cw tone". Log QSO logs the TX frequency.</li>
