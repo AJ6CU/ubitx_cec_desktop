@@ -116,7 +116,8 @@ def _():
         w = types.SimpleNamespace(model=m, refresh=lambda: None)
         w.connection = types.SimpleNamespace(
             Toggle_Split=lambda: calls.append("split"),
-            copy_active_then=lambda then: (calls.append(("copy", then)), True)[1])
+            copy_active_then=lambda then: (calls.append(("copy", then)), True)[1],
+            copy_mode_then=lambda then: (calls.append(("mode", then)), True)[1])
         started = ns["_split_from_copy"](w)
         if expect:
             assert started is True and calls and calls[0][0] == "copy", calls
@@ -124,6 +125,38 @@ def _():
             assert "out of band" in w._offset_message[0]
         else:
             assert started is False and calls == [], calls
+
+@case("split with the other VFO in band but another mode: B takes A's mode first")
+def _():
+    code = lift("UbitxCecDesktop", {"_split_from_copy"})["_split_from_copy"]
+    import time as _t
+    ns = {"time": _t}; exec(code, ns)
+    for b_mode, expect in (("CWU", "mode"), ("USB", "mode"), ("CWL", None)):
+        calls = []
+        m = model(14_000_000, "CWL", b_hz=14_030_000, b_mode=b_mode)
+        w = types.SimpleNamespace(model=m, refresh=lambda: None)
+        w.connection = types.SimpleNamespace(
+            Toggle_Split=lambda: calls.append("split"),
+            copy_active_then=lambda then: (calls.append(("copy", then)), True)[1],
+            copy_mode_then=lambda then: (calls.append(("mode", then)), True)[1])
+        started = ns["_split_from_copy"](w)
+        if expect:
+            assert started is True and calls[0][0] == "mode", (b_mode, calls)
+            assert "CWL" in w._offset_message[0]
+        else:
+            assert started is False and calls == [], (b_mode, calls)
+
+@case("link: copy_mode_then writes B's own frequency back with A's mode")
+def _():
+    code = lift("uBITX_Link", {"copy_mode_then"}, "ubitx_link.py")["copy_mode_then"]
+    ns = {}; exec(code, ns)
+    writes = []
+    m = model(14_000_000, "CWL", b_hz=14_030_000, b_mode="CWU")
+    link = types.SimpleNamespace(_model=m, _tx_write_state=None,
+                                 _begin_borrowed_write=lambda hz, mode=None: writes.append((hz, mode)))
+    assert ns["copy_mode_then"](link, lambda: None) is True
+    assert writes == [(14_030_000, "CWL")], writes
+    assert link._tx_write_then is not None
 
 @case("link: copy_active_then runs `then` when the borrow hands the slot back")
 def _():

@@ -5570,8 +5570,9 @@ class UbitxCecDesktop(sCTk):
         # FIX (2026-12-16): SPLIT WITH VFO B OUT OF BAND (RC3 item 4, Mark).
         # Turning split on used VFO B as it was -- in one take, 13.999.300,
         # below 20 m. If the other VFO is outside every band, A is copied to
-        # it first and split goes on after; a VFO B inside a band is left
-        # alone. The TX panel's out-of-band warning covers the rest.
+        # it first and split goes on after; one in band but in another mode
+        # takes the active one's mode. The TX panel's out-of-band warning
+        # covers the rest.
         if key == "split" and not self.model.split and self._split_from_copy():
             return
         # Through the CONNECTION, not the stub. Both were live and writing
@@ -5588,22 +5589,33 @@ class UbitxCecDesktop(sCTk):
     def _split_from_copy(self):
         """
         FIX (2026-12-16): split's other VFO out of band -- copy the active one
-        to it, then turn split on (uBITX_Link.copy_active_then). True if that
-        was started, so _toggle sends nothing itself.
+        to it, then turn split on (uBITX_Link.copy_active_then); in band but
+        in another mode -- give it the active one's mode (copy_mode_then).
+        True if that was started, so _toggle sends nothing itself.
         """
         m = self.model
         other = "b" if m.active == "a" else "a"
         try:
             outside = m.band_of(m.frequency(other)) is None
+            mismatch = m.mode_of(other) != m.mode_of(m.active)
         except (ValueError, TypeError, AttributeError):
             return False
-        if not outside:
+        if outside:
+            step = getattr(self.connection, "copy_active_then", None)
+            message = f"vfo {other} was out of band -- set to vfo {m.active} for split"
+        elif mismatch:
+            # FIX (2026-12-16): SAME MODE ON BOTH (Mark). A in CWL and B in
+            # CWU put split's carrier 700 Hz below B's dial instead of above,
+            # and SSB against CW is rarely meant either. B takes A's mode; its
+            # frequency stays.
+            step = getattr(self.connection, "copy_mode_then", None)
+            message = (f"vfo {other} set to {m.mode_of(m.active)}, "
+                       f"like vfo {m.active}, for split")
+        else:
             return False
-        copy_then = getattr(self.connection, "copy_active_then", None)
-        if not callable(copy_then) or not copy_then(self.connection.Toggle_Split):
+        if not callable(step) or not step(self.connection.Toggle_Split):
             return False
-        self._offset_message = (f"vfo {other} was out of band -- set to vfo "
-                                f"{m.active} for split", time.monotonic() + 6)
+        self._offset_message = (message, time.monotonic() + 6)
         self.refresh()
         return True
 

@@ -2619,6 +2619,23 @@ class uBITX_Link:
         self.copy_active_to_other()
         return True
 
+    def copy_mode_then(self, then):
+        """
+        FIX (2026-12-16): the active VFO's MODE onto the other one, its
+        frequency kept, then `then()` -- for split with the two VFOs in
+        different modes (Mark: CWL on A, CWU on B put transmit's carrier on
+        the other side of the dial). The same borrow as the copy, writing
+        the other VFO's own frequency back with the new mode. False if a
+        borrow is already running.
+        """
+        if self._tx_write_state:
+            return False
+        m = self._model
+        other = "b" if m.active == "a" else "a"
+        self._tx_write_then = then
+        self._begin_borrowed_write(m.frequency(other), mode=m.mode_of(m.active))
+        return True
+
     def exchange_vfos(self):
         """
         FIX (2026-11-08): EXCHANGES A AND B -- frequency and mode -- as an SDR's
