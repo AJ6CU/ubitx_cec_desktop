@@ -1225,7 +1225,8 @@ then restart the computer.</li>
 <h3>Filter, band, mode and span</h3>
 <ul>
   <li><span class="ui">wide</span> / <span class="ui">narrow</span> step the SDR's filter; <span class="ui">reset</span> returns to the default for the mode (<span class="ui">Setup → Logbook &amp; more → SDR settings…</span>). The width is shown beside them.</li>
-  <li>The <b>band</b> box steps through the ham bands; off any band it shows "—".</li>
+  <!-- FIX (2026-12-16): band memory, RC3 item 8 -->
+  <li>The <b>band</b> box steps through the ham bands; off any band it shows "—". Each band remembers where you were on it and in which mode, so going 20 m → 40 m → 20 m brings you back to your 20 m frequency. A band you haven't used yet starts at its lower edge. To go to the lower edge of the band you're on, pick that band again. The spots are kept when you close uBITX CEC Desktop.</li>
   <li><span class="ui">LSB</span> <span class="ui">USB</span> <span class="ui">CWL</span> <span class="ui">CWU</span> set the radio's mode; the SDR follows.</li>
   <li><span class="ui">Spectrum Span</span> sets how wide a slice the SDR samples, where it allows (SDRoxide Brown, SDRangel).</li>
 </ul>

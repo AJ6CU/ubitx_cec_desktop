@@ -68,6 +68,7 @@ from configuration import ConfigurationManager
 from channel_sets import ChannelSets, LABEL_MAX as SET_LABEL_MAX
 from serial_ports import list_rig_ports, parse_rig_port, open_rig_port
 from radio_model import RadioModel, LABEL_SLOTS, CHANNEL_SLOTS, s_reading
+from band_memory import BandMemory     # FIX (2026-12-16): RC3 item 8
 from sdr_link import SDR_Link
 from scanner import Scanner
 import sdr_programs
@@ -1883,6 +1884,7 @@ class UbitxCecDesktop(sCTk):
         self._closed_down = True
 
         self._save_geometry()
+        self._save_band_memory()    # FIX (2026-12-16): RC3 item 8
         self._close_rig()
         # An SDR that was already running is the operator's and is left
         # alone; one this application started is closed with it. One call,
@@ -2628,6 +2630,51 @@ class UbitxCecDesktop(sCTk):
             gv.config.config_data.setdefault(self.PREFERENCES_KEY, {})["s_meter_scale_pct"] = percent
             gv.config.saveConfig()
         except AttributeError:
+            pass
+
+    # FIX (2026-12-16): BAND MEMORY (RC3 item 8) -- see band_memory.py. Noted
+    # on every redraw (_note_band_spot), used by _on_band, saved with the
+    # preferences when a band is picked and when the app closes, not on every
+    # turn of the dial.
+    def _band_memory(self):
+        memory = getattr(self, "_band_mem", None)
+        if memory is None:
+            try:
+                stored = (gv.config.config_data.get(self.PREFERENCES_KEY, {})
+                          .get("band_memory"))
+            except AttributeError:
+                stored = None
+            memory = self._band_mem = BandMemory(self.model.BANDS, stored)
+        return memory
+
+    def _save_band_memory(self):
+        memory = getattr(self, "_band_mem", None)
+        if memory is None or not memory.changed:
+            return
+        try:
+            gv.config.config_data.setdefault(self.PREFERENCES_KEY, {})["band_memory"] = memory.stored()
+            gv.config.saveConfig()
+        except AttributeError:
+            pass
+
+    def _note_band_spot(self):
+        """
+        FIX (2026-12-16): remembers where receive is, for its band. Only with
+        the rig answering (its reports are the truth), not while transmitting
+        (in split the VFOs are borrowed), and not while the app's own scan
+        steps through channels (those are the scan's, not where you were).
+        With RIT on, the dial where RIT was switched on.
+        """
+        s = self.model
+        if self.rig_state != "connected" or s.transmitting:
+            return
+        if getattr(getattr(self, "scanner", None), "running", False):
+            return
+        try:
+            vfo = s.rx_vfo
+            hz = s.frequency(vfo) - (s.rit_offset or 0)
+            self._band_memory().note(hz, s.mode_of(vfo))
+        except (ValueError, TypeError, AttributeError):
             pass
 
     # FIX (2026-11-10): APPEARANCE -- Setup's Station group, saved, "Follow
@@ -5701,8 +5748,23 @@ class UbitxCecDesktop(sCTk):
             label = names[below - 1]
             self.band_picker.set(label)
         self._off_band_below = None
+        # FIX (2026-12-16): BAND MEMORY (RC3 item 8). Another band goes back
+        # to where you were on it, in the mode you had; a band never visited,
+        # or the band you're already on, goes to its lower edge as before --
+        # so picking your own band is the way to its edge.
+        current = self.model.band_name()
+        remembered = self._band_memory().spot(label) if label != current else None
+        self._save_band_memory()
         for i, (name, freq, endfreq) in enumerate(self.model.BANDS):
             if name == label:
+                if remembered:
+                    hz, mode = remembered
+                    console.debug("app", "band change (remembered)", self.model.active, hz, mode)
+                    self.sdr.frame_band(freq, endfreq)
+                    self.connection.set_role_frequency("rx", hz)
+                    self.connection.set_mode(mode)
+                    self.mode_picker.set(mode)
+                    break
                 console.debug("app", "band change", self.model.active, freq)
                 # "rx", NOT model.active.
                 #
@@ -6738,6 +6800,7 @@ class UbitxCecDesktop(sCTk):
         self._show_lock()
         self._show_log_button()  # FIX (2026-11-10): greyed while logging is off
         self._show_cw()          # FIX (2026-11-06): the keyer, as reported
+        self._note_band_spot()   # FIX (2026-12-16): band memory, RC3 item 8
         self._show_front_end()   # FIX (2026-11-10): ATT and IFS, as reported
         self._show_callsign()    # FIX (2026-11-06): the rig's callsign
 
