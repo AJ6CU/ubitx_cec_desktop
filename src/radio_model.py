@@ -753,12 +753,18 @@ class RadioModel:
     # ------------------------------------------------------------------
     # Annotations -- the small print under each readout
     # ------------------------------------------------------------------
-    def role_note(self, role):
+    def role_note(self, role, shown_hz=None):
         """
         One line explaining anything unusual about a role's frequency.
 
         Everything here is DERIVED. Nothing sets a note; it is worked out
         from the state, so it cannot disagree with the number above it.
+
+        FIX (2026-12-16): shown_hz, THE NUMBER ABOVE IT when that is not yet
+        confirmed -- the panel draws the dial's target at once (show_pending)
+        and the rig confirms a beat later. The RIT offset was worked out
+        from the confirmed VFO, so "rit +N Hz" lagged the digits while the
+        dial turned (RC3 item 5). Given, the offset is measured from it.
         """
         if self.locked:
             return "locked"
@@ -770,6 +776,11 @@ class RadioModel:
             return ""
         if self.rit and self.rit_base_hz:
             base = self.formatted(self.rit_base_hz)
+            offset = self.rit_offset
+            # Only where RIT is on the VFO being shown -- in split the
+            # firmware may have swapped VFOs to transmit (see rit_offset).
+            if shown_hz is not None and (self.rit_vfo or self.rx_vfo) == self.rx_vfo:
+                offset = int(shown_hz) - self.rit_base_hz
             # The snapshot MEANS different things. Out of split it is where
             # you will transmit; in split transmit is the other VFO, and the
             # snapshot is only where receive started. The original display
@@ -778,13 +789,13 @@ class RadioModel:
             if self.split:
                 # Where receive STARTED, which is a raw VFO value -- receive
                 # never carries the CW offset.
-                return f"rit {self.rit_offset:+d} Hz · from {base}"
+                return f"rit {offset:+d} Hz · from {base}"
             # Where you will TRANSMIT, so it goes through role_frequency and
             # carries the CW sidetone offset like every other transmit
             # figure on screen. Formatting the base directly showed a number
             # 500 Hz away from what the transmit panel said in CW.
             tx = self.formatted(self.role_frequency("tx"))
-            return f"rit {self.rit_offset:+d} Hz · tx stays at {tx}"
+            return f"rit {offset:+d} Hz · tx stays at {tx}"
         return ""
 
     def cw_offset_note(self, mode):

@@ -845,6 +845,13 @@ class RolePanel(sCTkFrame):
         self._target = int(displayed_hz)
         self._target_at = time.monotonic()
         self.display.set(self._target)
+        # FIX (2026-12-16): the RIT note WITH the digits (RC3 item 5). It
+        # was redrawn only on the rig's confirmation, so "rit +N Hz" lagged
+        # the number above it by a beat while the dial turned.
+        radio = getattr(self._app, "model", None)
+        if (self._role == "rx" and radio is not None and radio.rit
+                and not radio.locked):
+            self.note.configure(text=radio.role_note("rx", shown_hz=self._target))
 
     def _on_turn(self, clicks):
         """
@@ -999,7 +1006,7 @@ class RolePanel(sCTkFrame):
             # tuned, not the one being kept. The model knows which is which,
             # and one place deciding the wording means the two panels and any
             # other window cannot disagree about it.
-            self.note.configure(text=radio.role_note("rx"))
+            self.note.configure(text=radio.role_note("rx", shown_hz=self._target))
         else:
             self.note.configure(text=f"step {self._readable_step()}")
 
