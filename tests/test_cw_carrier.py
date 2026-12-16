@@ -158,6 +158,21 @@ def _():
     assert writes == [(14_030_000, "CWL")], writes
     assert link._tx_write_then is not None
 
+@case("the split note: TX carrier against the RX dial -- 'up 1' reads 1 kHz above rx in CW")
+def _():
+    code = lift("UbitxCecDesktop", {"_split_note"})["_split_note"]
+    import time as _t
+    ns = {"time": _t}; exec(code, ns)
+    w = types.SimpleNamespace()
+    # CWL: RX dial 14.000.000; up 1 put B's dial at 14.000.300 (carrier 14.001.000)
+    m = model(14_000_000, "CWL", b_hz=14_000_300, b_mode="CWL", split=True)
+    assert ns["_split_note"](w, m) == "1 kHz above rx", ns["_split_note"](w, m)
+    m0 = model(14_000_000, "CWL", b_hz=13_999_300, b_mode="CWL", split=True)
+    assert ns["_split_note"](w, m0) == "on the rx frequency"
+    assert ns["_split_note"](w, model(14_000_000, "USB")) == ""          # out of split
+    w._offset_message = ("vfo b set to CWL, like vfo a, for split", _t.monotonic() + 5)
+    assert ns["_split_note"](w, m).startswith("vfo b set to CWL")
+
 @case("link: copy_active_then runs `then` when the borrow hands the slot back")
 def _():
     code = lift("uBITX_Link", {"copy_active_then", "_advance_tx_write"}, "ubitx_link.py")
@@ -189,5 +204,6 @@ def _():
     assert 'OUT OF BAND' in body
     assert "radio.role_frequency(self._role)" in body, "RX must show the dial"
     assert "radio.frequency(other)" in body, "the VFO B figure is the dial, beside RX"
+    assert "_split_note(radio)" in body, "the split note is not on the TX panel"
 
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")

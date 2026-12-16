@@ -1009,6 +1009,13 @@ class RolePanel(sCTkFrame):
         # split's VFO B somewhere else: the TX badge in the alarm colour and
         # the note says so. A warning only: the key and PTT go straight to
         # the radio, and the app does not change its transmit state.
+        # FIX (2026-12-16): split's offset, or a passing message, beside the
+        # tone -- see UbitxCecDesktop._split_note.
+        if is_tx:
+            extra = self._app._split_note(radio) if hasattr(self._app, "_split_note") else ""
+            if extra:
+                self.note.configure(text=f"{self.note.cget('text')}  ·  {extra}")
+
         if is_tx:
             outside = bool(radio.tx_out_of_band())
             if outside != getattr(self, "_out_of_band_shown", None):
@@ -5586,6 +5593,28 @@ class UbitxCecDesktop(sCTk):
          "muted": self._mute_pressed,
          "tx_inhibit": self.connection.Toggle_Stop}[key]()
 
+    def _split_note(self, s):
+        """
+        FIX (2026-12-16): what the TX panel's note adds in split -- a passing
+        message (an out-of-band or mode copy, _exchange) while it lasts, else
+        how far transmit sits from receive. It was under the split buttons;
+        Mark wanted it with the TX panel's other notes.
+
+        Measured from what the panels SHOW -- the TX carrier against the RX
+        dial -- so "up 1" reads "1 kHz above rx" in CW too. It compared the
+        two dials, and in CW read the button's offset less the sidetone
+        ("0.3 kHz above rx" after up 1 in CWL).
+        """
+        message = getattr(self, "_offset_message", None)
+        if message and time.monotonic() < message[1]:
+            return message[0]
+        if not s.split:
+            return ""
+        delta = s.role_frequency("tx") - s.role_frequency("rx")
+        if delta == 0:
+            return "on the rx frequency"
+        return f"{abs(delta) / 1000:g} kHz {'above' if delta > 0 else 'below'} rx"
+
     def _split_from_copy(self):
         """
         FIX (2026-12-16): split's other VFO out of band -- copy the active one
@@ -6908,25 +6937,11 @@ class UbitxCecDesktop(sCTk):
             for btn in self._offset_buttons:
                 btn.state("normal" if live else "disabled")
 
-        # FIX (2026-11-08): a passing message under the buttons -- see _exchange.
-        message = getattr(self, "_offset_message", None)
-        if message and time.monotonic() < message[1]:
-            self.offset_note.configure(text=message[0])
-        elif s.split:
-            delta = s.split_delta_hz()
-            if delta == 0:
-                self.offset_note.configure(text="transmitting on the rx frequency")
-            else:
-                self.offset_note.configure(
-                    text=f"transmitting {abs(delta) / 1000:g} kHz "
-                         f"{'above' if delta > 0 else 'below'} rx")
-        else:
-            # A SPACE, not an empty string: sCTk labels ignore text="" (see
-            # the standby label), so this note would have gone on saying
-            # "transmitting 2 kHz above rx" after split was switched off.
-            # Not hidden either -- it sits under the offset buttons, and
-            # removing it would move them.
-            self.offset_note.configure(text=" ")
+        # FIX (2026-12-16): THE SPLIT NOTE MOVED TO THE TX PANEL (Mark: "where
+        # other notes go, in the big vfo box to the right of the tone") -- see
+        # _split_note. This label under the buttons stays, as a SPACE, so the
+        # buttons above it don't move: sCTk labels ignore text="".
+        self.offset_note.configure(text=" ")
 
         # The rest of the readouts.
         # The band picker follows the receive frequency, like every other
