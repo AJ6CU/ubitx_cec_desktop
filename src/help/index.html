@@ -1211,6 +1211,9 @@ then restart the computer.</li>
 <ul>
   <li><b>RX panel (left).</b> The frequency you're listening on. Tune with the physical knob, or click a digit and scroll over the virtual knob to change it. You can also left click on the virtual knob to move the selected digit down, or right click to move it up. <span class="ui">RIT</span> turns receive incremental tuning on; the note beside it shows the offset and the frequency you'll transmit on. <span class="ui">Lock</span> is the radio's lock: everything that would change the radio or the SDR is grayed while it's on.</li>
   <li><b>TX panel (right).</b> The frequency you'll transmit on, with <span class="ui">off air</span> / <span class="ui">on air</span>. It shows a different VFO only in split. <span class="ui">TX off</span> is KD8CEC's practice mode: the radio keys everything but the transmit relay, so nothing goes out. Use it to practice CW.</li>
+  <!-- FIX (2026-12-16): RC3 items 3, 4 and 10 -->
+  <li><b>In CW, both panels show the carrier:</b> the frequency you transmit on, which is also where a station is when you hear it at your sidetone pitch. The radio's dial sits one sidetone away from it (700 Hz, say), and the note under the figure gives the dial setting. Out of split, RX and TX show the same number. The small VFO B figure and Log QSO use the carrier too.</li>
+  <li><b>OUT OF BAND.</b> If any of what you'd transmit falls outside the ham bands, the <span class="ui">TX</span> badge turns red and the note under the TX figure starts with <b>OUT OF BAND</b>. In CW that's the carrier, so CWU on 14.000.000 is out (it transmits 700 Hz below). In SSB it's the 3 kHz the voice takes up: below the dial in LSB, so LSB on 7.000.000 is out, and above it in USB, so USB near a band's top edge is out. It's a warning only: your key and PTT go straight to the radio.</li>
 </ul>
 
 <div class="note"><b>Which VFO is which in split.</b> The panel tells you: whatever VFO sits in the RX panel is the one you receive on, even if it's VFO B. The firmware's usual arrangement is receive on A, transmit on B, but A/B swaps them.</div>
@@ -1244,7 +1247,7 @@ then restart the computer.</li>
 <h3>VFOs and split</h3>
 <table>
   <tr><th>Button</th><th>What it does</th></tr>
-  <tr><td><span class="ui">Split</span></td><td>Transmit on the other VFO.</td></tr>
+  <tr><td><span class="ui">Split</span></td><td>Transmit on the other VFO. If that VFO is outside the ham bands, it's first set to the one you're receiving on, so you don't transmit somewhere you've forgotten.</td></tr>
   <tr><td><span class="ui">A/B</span></td><td>Select the other VFO.</td></tr>
   <tr><td><span class="ui">A ⇄ B</span></td><td>Exchange the two VFOs' contents: frequency, mode and any RIT.</td></tr>
   <tr><td><span class="ui">A → B</span></td><td>Copy A onto B.</td></tr>

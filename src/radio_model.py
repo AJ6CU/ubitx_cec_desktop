@@ -523,6 +523,73 @@ class RadioModel:
             return hz + self.cw_tx_offset(self.mode_of(which))
         return hz
 
+    # ------------------------------------------------------------------
+    # FIX (2026-12-16): THE CARRIER IN CW (RC3 items 3 and 10).
+    #
+    # In CW the uBITX transmits its sidetone's distance from the dial (see
+    # cw_tx_offset), and a station tuned to the sidetone pitch is on that
+    # same frequency. The transmit panel always showed the carrier; receive
+    # showed the dial, so out of split the two panels read 700 Hz apart for
+    # one signal (14.026.000 / 14.025.300). Most transceivers show the
+    # carrier in CW, on both sides. These are the DISPLAYED and LOGGED
+    # numbers only: role_frequency("rx") stays the dial, because the SDR,
+    # the channels, band memory and every tuning write work in dial values.
+    # ------------------------------------------------------------------
+    def carrier(self, which):
+        """What VFO `which` puts on the air: the VFO, plus the CW offset in CW."""
+        return self.frequency(which) + self.cw_tx_offset(self.mode_of(which))
+
+    def rx_carrier_offset(self):
+        """How far the receive figure sits from the receive dial: the CW offset in CW, else 0."""
+        return self.cw_tx_offset(self.mode_of(self.rx_vfo))
+
+    def shown_frequency(self, role):
+        """
+        The big figure on a role's panel. Transmit: role_frequency("tx"),
+        which already carries the CW offset (and RIT's hold). Receive: the
+        dial plus the CW offset, so in CW the two agree out of split.
+        """
+        if role == "tx":
+            return self.role_frequency("tx")
+        return self.role_frequency("rx") + self.rx_carrier_offset()
+
+    @classmethod
+    def band_of(cls, hz):
+        """The amateur band holding hz, or None."""
+        for name, low, high in cls.BANDS:
+            if low <= hz <= high:
+                return name
+        return None
+
+    # FIX (2026-12-16): how wide an SSB signal is taken to be, for the
+    # out-of-band check -- the uBITX's audio passband, roughly 300-2700 Hz,
+    # rounded up.
+    SSB_WIDTH_HZ = 3000
+
+    def tx_signal_edges(self):
+        """
+        FIX (2026-12-16): (low, high) of what transmit puts on the air: the
+        carrier in CW, and the 3 kHz the voice occupies in SSB -- below the
+        dial in LSB, above it in USB.
+        """
+        hz = self.role_frequency("tx")
+        mode = self.mode_of(self.tx_vfo)
+        if mode == "LSB":
+            return hz - self.SSB_WIDTH_HZ, hz
+        if mode == "USB":
+            return hz, hz + self.SSB_WIDTH_HZ
+        return hz, hz
+
+    def tx_out_of_band(self):
+        """
+        FIX (2026-12-16): True when any of the transmitted signal falls
+        outside every amateur band -- a CWU carrier 700 Hz below 14.000.000,
+        LSB at 7.000.000, USB within 3 kHz of a band's top, or a split's VFO
+        B left somewhere else (RC3 item 4).
+        """
+        low, high = self.tx_signal_edges()
+        return not any(lo <= low and high <= hi for _, lo, hi in self.BANDS)
+
     def tuning_step_hz(self):
         """The active preset's size, which is also the rounding granularity."""
         index = max(1, min(len(self.tuning_presets),

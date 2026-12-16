@@ -22,7 +22,7 @@ from sdr_programs import MUTE, RIT
 src = open(os.path.join(folder, "ubitx_cec_desktop.py")).read()
 tree = ast.parse(src)
 cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "UbitxCecDesktop")
-wanted = ("_toggle", "_set_listen_source", "_sdr_quiet_for_rig", "_on_band", "_on_mode",
+wanted = ("_toggle", "_split_from_copy", "_set_listen_source", "_sdr_quiet_for_rig", "_on_band", "_on_mode",
           "_filter_reset", "_volume_set", "_toggle_scan", "_show_filter_buttons")
 methods = {n.name: textwrap.dedent(ast.get_source_segment(src, n))
            for n in cls.body if isinstance(n, ast.FunctionDef) and n.name in wanted}
@@ -40,7 +40,10 @@ def window(locked=False, source="Rig"):
     sent = []
     w = types.SimpleNamespace(**consts)
     w.model = types.SimpleNamespace(locked=locked, muted=False, mode="USB",
-                                    band_name=lambda: "40m", BANDS=[("40m", 7000000, 7300000)])
+                                    band_name=lambda: "40m", BANDS=[("40m", 7000000, 7300000)],
+                                    # FIX (2026-12-16): _toggle("split") looks at the other VFO
+                                    split=False, active="a", frequency=lambda v: 7_074_000,
+                                    band_of=lambda hz: "40m" if 7_000_000 <= hz <= 7_300_000 else None)
     w.connection = types.SimpleNamespace(**{n: (lambda n=n: (lambda *a: sent.append(n)))()
                                             for n in ("Toggle_Split", "Toggle_RIT", "toggle_rit_for_operator", "Toggle_Lock",
                                                       "Toggle_Stop", "Toggle_Speaker",

@@ -1,0 +1,203 @@
+"""
+RC3 items 3, 4 and 10 (Mark, 2026-12-16):
+- in CW both panels show the carrier, the dial as small print, and tuning
+  receive still writes the dial;
+- the small VFO B figure, Log QSO and split's offsets use the carrier; Log
+  QSO logs FREQ_RX in split (ADIF);
+- split with the other VFO out of band copies the active VFO first;
+- the TX panel warns when what is transmitted leaves the band (CW carrier,
+  SSB's 3 kHz).
+
+    cd src; python3 ../tests/test_cw_carrier.py .
+"""
+import sys, ast, types, textwrap, tempfile, os
+sys.path.insert(0, '.')
+import radio_model, logbook
+
+out = []
+def case(name):
+    def wrap(fn):
+        try: fn(); out.append(f"PASS  {name}")
+        except AssertionError as e: out.append(f"FAIL  {name}: {e}")
+        except Exception as e: out.append(f"FAIL  {name}: {type(e).__name__}: {e}")
+    return wrap
+
+def model(hz=14_026_000, mode="CWU", b_hz=None, b_mode=None, split=False, tone=700):
+    m = radio_model.RadioModel()
+    m.set_frequency("a", hz); m.set_mode("a", mode)
+    m.set_frequency("b", b_hz or hz); m.set_mode("b", b_mode or mode)
+    m.cw_tone, m.cw_tweak = tone, 0
+    m.split = split
+    return m
+
+# --- the model -----------------------------------------------------------------
+@case("CW out of split: RX and TX show the same carrier (14.025.300), the dial stays 14.026.000")
+def _():
+    m = model()
+    assert m.shown_frequency("tx") == 14_025_300, m.shown_frequency("tx")
+    assert m.shown_frequency("rx") == 14_025_300, m.shown_frequency("rx")
+    assert m.role_frequency("rx") == 14_026_000, "the dial must not change"
+
+@case("CWL shows the carrier above the dial; SSB shows the dial as before")
+def _():
+    assert model(7_030_000, "CWL").shown_frequency("rx") == 7_030_700
+    m = model(14_200_000, "USB")
+    assert m.shown_frequency("rx") == m.shown_frequency("tx") == 14_200_000
+    assert m.rx_carrier_offset() == 0
+
+@case("the small VFO B figure: B's carrier (14.043.750 for a dial of 14.044.450)")
+def _():
+    m = model(14_026_000, "CWU", b_hz=14_044_450)
+    assert m.carrier("b") == 14_043_750, m.carrier("b")
+
+@case("out of band: CWU on 14.000.000 transmits 13.999.300")
+def _():
+    assert model(14_000_000, "CWU").tx_out_of_band() is True
+    assert model(14_000_700, "CWU").tx_out_of_band() is False
+
+@case("out of band: LSB on 7.000.000 (voice below), USB within 3 kHz of the top")
+def _():
+    assert model(7_000_000, "LSB").tx_out_of_band() is True
+    assert model(7_003_000, "LSB").tx_out_of_band() is False
+    assert model(14_348_000, "USB").tx_out_of_band() is True
+    assert model(14_347_000, "USB").tx_out_of_band() is False
+
+@case("out of band: split with VFO B somewhere else (13.999.300)")
+def _():
+    m = model(14_026_000, "CWU", b_hz=14_000_000, split=True)
+    assert m.tx_vfo == "b"
+    assert m.tx_out_of_band() is True
+    m2 = model(14_026_000, "CWU", b_hz=14_030_000, split=True)
+    assert m2.tx_out_of_band() is False
+
+@case("band_of the carrier")
+def _():
+    assert radio_model.RadioModel.band_of(13_999_300) is None
+    assert radio_model.RadioModel.band_of(14_025_300) == "20 m"
+
+# --- the logbook ---------------------------------------------------------------
+QSO = dict(call="k1abc", band="20m", mode="CW", qso_date="20261216", time_on="1800",
+           freq="14.025300", rst_sent="599", rst_rcvd="599")
+
+@case("ADIF: FREQ_RX written in split, after FREQ")
+def _():
+    path = os.path.join(tempfile.mkdtemp(), "log.adi")
+    ok, msg = logbook.append_qso(path, dict(QSO, freq_rx="14.023300"))
+    assert ok, msg
+    text = open(path).read()
+    assert "<freq:9>14.025300 <freq_rx:9>14.023300 " in text, text
+
+@case("ADIF: no FREQ_RX out of split, or when it equals FREQ")
+def _():
+    path = os.path.join(tempfile.mkdtemp(), "log.adi")
+    logbook.append_qso(path, dict(QSO))
+    logbook.append_qso(path, dict(QSO, call="k2abc", freq_rx="14.025300"))
+    assert "freq_rx" not in open(path).read()
+
+@case("CSV keeps the old nine columns (an existing logbook carries on)")
+def _():
+    path = os.path.join(tempfile.mkdtemp(), "log.csv")
+    ok, msg = logbook.append_qso(path, dict(QSO, freq_rx="14.023300"))
+    assert ok, msg
+    assert open(path).readline().strip().split(",") == list(logbook.FIELDS)
+
+# --- the app: Log QSO, the RX dial, split -------------------------------------
+def lift(cls_name, names, path="ubitx_cec_desktop.py"):
+    src = open(path).read()
+    tree = ast.parse(src)
+    cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == cls_name)
+    return {n.name: textwrap.dedent(ast.get_source_segment(src, n))
+            for n in cls.body if isinstance(n, ast.FunctionDef) and n.name in names}
+
+@case("Log QSO fills in the transmitted carrier and its band, and RX in split")
+def _():
+    src = open("ubitx_cec_desktop.py").read()
+    body = src.split("def _log_qso(self):")[1].split("def refresh(self):")[0]
+    assert "s.frequency(s.tx_vfo) / 1_000_000" not in body, "still logs the dial"
+    assert 'tx_hz = s.role_frequency("tx")' in body
+    assert '("freq_rx", "RX frequency (MHz)"' in body and "if s.split:" in body
+
+@case("turning the RX dial in CW writes the dial, not the carrier")
+def _():
+    code = lift("RolePanel", {"_on_turn", "show_pending"})
+    import time as _t
+    ns = {"time": _t, "TURN_ACCUMULATE_SECONDS": 0.6}
+    P = type("P", (), {})
+    for n, c in code.items():
+        exec(c, ns); setattr(P, n, ns[n])
+    p = P.__new__(P)
+    p._role, p._target, p._target_at = "rx", None, 0.0
+    sent = []
+    m = model(14_026_000, "CWU")
+    p._app = types.SimpleNamespace(model=m, connection=types.SimpleNamespace(
+        set_role_frequency=lambda r, hz: sent.append((r, hz))))
+    p.display = types.SimpleNamespace(step=lambda: 100, set=lambda v: None)
+    p._on_turn(1)
+    assert p._target == 14_025_400, p._target          # the shown carrier, one step up
+    assert sent == [("rx", 14_026_100)], sent           # the dial, one step up
+
+@case("split offsets start from the receive figure as shown (0 = zero-beat in CW)")
+def _():
+    code = lift("uBITX_Link", {"set_split_offset"}, "ubitx_link.py")["set_split_offset"]
+    ns = {"STEP_SETTLE_MS": 0}; exec(code, ns)
+    writes = []
+    m = model(14_026_000, "CWU", split=True)
+    link = types.SimpleNamespace(_model=m, _begin_borrowed_write=lambda hz: writes.append(hz))
+    ns["set_split_offset"](link, 1000)
+    # TX carrier = RX carrier + 1 kHz = 14.026.300; B's dial for that in CWU = +700
+    assert writes == [14_027_000], writes
+
+@case("split with the other VFO out of band: A copied to B first, then split")
+def _():
+    code = lift("UbitxCecDesktop", {"_split_from_copy"})["_split_from_copy"]
+    import time as _t
+    ns = {"time": _t}; exec(code, ns)
+    calls = []
+    for b_hz, expect in ((13_999_300, "copy"), (14_030_000, None)):
+        calls.clear()
+        m = model(14_026_000, "CWU", b_hz=b_hz)
+        w = types.SimpleNamespace(model=m, refresh=lambda: None)
+        w.connection = types.SimpleNamespace(
+            Toggle_Split=lambda: calls.append("split"),
+            copy_active_then=lambda then: (calls.append(("copy", then)), True)[1])
+        started = ns["_split_from_copy"](w)
+        if expect:
+            assert started is True and calls and calls[0][0] == "copy", calls
+            assert calls[0][1] is w.connection.Toggle_Split
+            assert "out of band" in w._offset_message[0]
+        else:
+            assert started is False and calls == [], calls
+
+@case("link: copy_active_then runs `then` when the borrow hands the slot back")
+def _():
+    code = lift("uBITX_Link", {"copy_active_then", "_advance_tx_write"}, "ubitx_link.py")
+    ns = {"STEP_SETTLE_MS": 0, "FOLLOW_UP_DELAY_MS": 0,
+          "console": types.SimpleNamespace(debug=lambda *a, **k: None)}
+    L = type("L", (), {})
+    for n, c in code.items():
+        exec(c, ns); setattr(L, n, ns[n])
+    l = L.__new__(L)
+    later = []
+    l.root = types.SimpleNamespace(after=lambda ms, fn: later.append(fn), after_cancel=lambda t: None)
+    l._tx_write_state, l._tx_write_next, l._tx_write_timer = None, None, None
+    l._arm_tx_write_timeout = lambda: None
+    l._model = types.SimpleNamespace(resume_notifications=lambda: None)
+    done = []
+    l.copy_active_to_other = lambda: setattr(l, "_tx_write_state", "awaiting-return")
+    assert l.copy_active_then(lambda: done.append("split")) is True
+    l._advance_tx_write("cv")
+    for fn in later: fn()
+    assert done == ["split"], done
+    l._tx_write_state = "awaiting-borrow"
+    assert l.copy_active_then(lambda: None) is False     # busy: not started
+
+@case("TX panel: the out-of-band warning and the CW notes are wired")
+def _():
+    src = open("ubitx_cec_desktop.py").read()
+    body = src.split("    def update_view(self, radio):")[1].split("    def _readable_step(self):")[0]
+    assert "radio.tx_out_of_band()" in body and "set_alarm_state(outside)" in body
+    assert 'OUT OF BAND' in body
+    assert "radio.carrier(other)" in body, "the VFO B figure is not the carrier"
+    assert "radio.shown_frequency(self._role)" in body
+
+print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")

@@ -98,13 +98,19 @@ def append_qso(path, qso, backup_minutes=0, now=None):
     """
     Appends one QSO to the logbook at path (.adi is ADIF, anything else CSV).
     qso holds call, band, mode, qso_date (YYYYMMDD), time_on (HHMM, UTC),
-    freq (MHz), rst_sent, rst_rcvd. Returns (True, message) or (False, why).
+    freq (MHz), rst_sent, rst_rcvd, and optionally freq_rx (MHz, split's
+    receive frequency -- ADIF only). Returns (True, message) or (False, why).
     """
     now = now or datetime.now()
     missing = [f for f in FIELDS[:-1] if not str(qso.get(f, "")).strip()]
     if missing:
         return False, f"Missing: {', '.join(missing)}"
     record = {f: str(qso.get(f, "")).strip() for f in FIELDS[:-1]}
+    # FIX (2026-12-16): optional, ADIF only. A CSV logbook keeps the old
+    # application's nine columns, so an existing file carries on.
+    freq_rx = str(qso.get("freq_rx", "") or "").strip()
+    if freq_rx == record["freq"]:
+        freq_rx = ""
     record["call"] = record["call"].upper()
     record["band"] = record["band"].lower()
     is_adif = path.lower().endswith((".adi", ".adif"))
@@ -130,6 +136,10 @@ def append_qso(path, qso, backup_minutes=0, now=None):
                     value = record[field]
                     name = "app_qrzlog_logid" if field == "app_id" else field
                     row += f"<{name}:{len(value)}>{value} "
+                    # FIX (2026-12-16): in split, the receive frequency as
+                    # ADIF's FREQ_RX, beside FREQ (the transmit frequency).
+                    if field == "freq" and freq_rx:
+                        row += f"<freq_rx:{len(freq_rx)}>{freq_rx} "
                 handle.write(row + "<EOR>\n")
         else:
             with open(path, "a" if exists else "w", newline="", encoding="utf-8") as handle:

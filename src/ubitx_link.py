@@ -274,6 +274,7 @@ class uBITX_Link:
         self._tx_write_next = None
         self._tx_write_mode = None
         self._tx_write_next_mode = None
+        self._tx_write_then = None      # FIX (2026-12-16): see copy_active_then
 
         # Receive writes -- see _request_frequency. Before the reader for the
         # same reason as the above: the boot burst runs the handlers that
@@ -2257,8 +2258,11 @@ class uBITX_Link:
         """
         m = self._model
         other = "b" if m.active == "a" else "a"
+        # FIX (2026-12-16): from the receive figure as SHOWN -- the carrier in
+        # CW now (RadioModel.shown_frequency) -- so 0 is zero-beat and the gap
+        # between the panels is still exactly the button's.
         vfo_hz = m.transmit_vfo_hz(other,
-                                   m.role_frequency("rx") + int(offset_hz))
+                                   m.shown_frequency("rx") + int(offset_hz))
         if m.split:
             self._begin_borrowed_write(vfo_hz)
         else:
@@ -2604,6 +2608,20 @@ class uBITX_Link:
         self._begin_borrowed_write(self._model.frequency(which),
                                    mode=self._model.mode_of(which))
 
+    def copy_active_then(self, then):
+        """
+        FIX (2026-12-16): copy_active_to_other, then `then()` once the slot
+        is handed back -- for split's out-of-band VFO B (RC3 item 4): copy
+        A to B first, then turn split on. Not called if the copy is
+        abandoned; nothing else is in flight then, or it would be queued
+        behind, so the borrow starts fresh.
+        """
+        if self._tx_write_state:
+            return False
+        self._tx_write_then = then
+        self.copy_active_to_other()
+        return True
+
     def exchange_vfos(self):
         """
         FIX (2026-11-08): EXCHANGES A AND B -- frequency and mode -- as an SDR's
@@ -2822,6 +2840,13 @@ class uBITX_Link:
             # The slot is back. One redraw now, showing the result.
             self._model.resume_notifications()
 
+            # FIX (2026-12-16): what was to follow the copy -- see
+            # copy_active_then -- after the rig's trailing reports settle.
+            then = getattr(self, "_tx_write_then", None)
+            self._tx_write_then = None
+            if then is not None:
+                self.root.after(FOLLOW_UP_DELAY_MS, then)
+
             # Anything the dial asked for while that was running goes next,
             # after the rig's trailing reports have settled -- starting it
             # inline means the new sequence consumes one of them as its own
@@ -2916,6 +2941,7 @@ class uBITX_Link:
             self._model.resume_notifications()
         self._tx_write_state = None
         self._tx_write_hz = None
+        self._tx_write_then = None      # FIX (2026-12-16): see copy_active_then
         # Dropped too: a pending value fired against an abandoned sequence
         # would start a new one from a state we have just admitted we do not
         # trust. The next dial turn will ask again.
