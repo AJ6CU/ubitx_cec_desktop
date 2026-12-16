@@ -205,5 +205,6 @@ def _():
     assert "radio.role_frequency(self._role)" in body, "RX must show the dial"
     assert "radio.frequency(other)" in body, "the VFO B figure is the dial, beside RX"
     assert "_split_note(radio)" in body, "the split note is not on the TX panel"
+    assert "if extra and not radio.split:" in body, "'follows rx' would flash while split is set up"
 
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")

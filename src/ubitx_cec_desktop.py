@@ -1013,7 +1013,12 @@ class RolePanel(sCTkFrame):
         # tone -- see UbitxCecDesktop._split_note.
         if is_tx:
             extra = self._app._split_note(radio) if hasattr(self._app, "_split_note") else ""
-            if extra:
+            if extra and not radio.split:
+                # FIX (2026-12-16): out of split the only extra is a passing
+                # message -- split being set up (Mark: "follows rx" flashed
+                # first, then went when split came on). The message alone.
+                self.note.configure(text=extra)
+            elif extra:
                 self.note.configure(text=f"{self.note.cget('text')}  ·  {extra}")
 
         if is_tx:
