@@ -191,6 +191,38 @@ def _():
         assert m.role_frequency("tx") == carrier, (mode, off, m.role_frequency("tx"))
         assert m.role_frequency("tx") - m.rx_station_hz() == off
 
+@case("split: a mode mismatch that lasts is put right -- tx takes rx's mode; not at once, not while busy")
+def _():
+    code = lift("UbitxCecDesktop", {"_keep_split_modes"})["_keep_split_modes"]
+    ns = {"time": types.SimpleNamespace(monotonic=lambda: clock[0])}
+    exec(code, ns)
+    W = type("W", (), {"SPLIT_MODE_GRACE_S": 1.5, "_keep_split_modes": ns["_keep_split_modes"]})
+    def window(busy=None, b_mode="CWU", split=True):
+        w = W(); w.rig_state = "connected"; w.calls = []
+        w.after = lambda ms, fn: None; w.refresh = lambda: None
+        w.model = model(14_000_000, "CWL", b_hz=14_001_000, b_mode=b_mode, split=split)
+        w.connection = types.SimpleNamespace(_tx_write_state=busy,
+            copy_mode_then=lambda then: (w.calls.append("mode"), True)[1])
+        return w
+    clock = [100.0]
+    w = window()
+    w._keep_split_modes(); assert w.calls == [], "acted at once"
+    clock[0] += 1.0; w._keep_split_modes(); assert w.calls == [], "acted inside the grace"
+    clock[0] += 0.6; w._keep_split_modes(); assert w.calls == ["mode"], w.calls
+    assert "set to CWL" in w._offset_message[0]
+    clock[0] += 0.5; w._keep_split_modes(); assert w.calls == ["mode"], "retried too soon"
+    for kw in ({"busy": "awaiting-return"}, {"b_mode": "CWL"}, {"split": False}):
+        w = window(**kw); clock[0] += 10
+        w._keep_split_modes(); clock[0] += 2; w._keep_split_modes()
+        assert w.calls == [], (kw, w.calls)
+
+@case("band change sets the mode on both VFOs (set_mode_everywhere), not just receive")
+def _():
+    src = open("ubitx_cec_desktop.py").read()
+    body = src.split("    def _on_band(self, *_):")[1].split("\n    def ")[0]
+    assert "self.connection.set_mode(" not in body, "a band change still sets only one VFO's mode"
+    assert body.count("set_mode_everywhere(mode)") == 2, body.count("set_mode_everywhere(mode)")
+
 @case("link: copy_active_then runs `then` when the borrow hands the slot back")
 def _():
     code = lift("uBITX_Link", {"copy_active_then", "_advance_tx_write"}, "ubitx_link.py")

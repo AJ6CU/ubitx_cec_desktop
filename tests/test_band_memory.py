@@ -94,8 +94,9 @@ def window(freq=14_074_000, mode="USB", stored=None):
     w.model.mode_of = lambda v: w.model.mode
     w.model.band_name = lambda which=None: next((n for n, lo, hi in BANDS if lo <= w.model.hz <= hi), None)
     w.asked = []
+    # set_mode_everywhere since 2026-12-16 (both VFOs in split); set_mode would be a bug
     w.connection = types.SimpleNamespace(set_role_frequency=lambda r, hz: w.asked.append(("f", hz)),
-                                         set_mode=lambda m: w.asked.append(("m", m)))
+                                         set_mode_everywhere=lambda m: w.asked.append(("m", m)))
     w.sdr = types.SimpleNamespace(frame_band=lambda a, b: None)
     w.mode_picker = types.SimpleNamespace(set=lambda m: None)
     w.picked = None

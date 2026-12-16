@@ -5605,6 +5605,46 @@ class UbitxCecDesktop(sCTk):
          "muted": self._mute_pressed,
          "tx_inhibit": self.connection.Toggle_Stop}[key]()
 
+    # FIX (2026-12-16): how long a mode mismatch in split may last before the
+    # transmit VFO is given the receive VFO's mode -- long enough for the
+    # app's own two-step mode change (set_mode_everywhere) to land.
+    SPLIT_MODE_GRACE_S = 1.5
+
+    def _keep_split_modes(self):
+        """
+        FIX (2026-12-16): ONE MODE ON BOTH VFOs IN SPLIT (Mark: "if a dummy
+        changes modes then vfo b keeps the old mode"). The app's mode buttons,
+        band change and the SDR already set both; a mode changed on the RADIO
+        reaches only its receive VFO. A mismatch that lasts past
+        SPLIT_MODE_GRACE_S is put right -- transmit takes receive's mode
+        (uBITX_Link.copy_mode_then), with a passing note. Not while
+        transmitting, locked, or with a borrow in flight; tried again at
+        most once per grace period.
+        """
+        s = self.model
+        busy = getattr(self.connection, "_tx_write_state", None)
+        try:
+            rx_mode, tx_mode = s.mode_of(s.rx_vfo), s.mode_of(s.tx_vfo)
+        except (ValueError, TypeError, AttributeError):
+            return
+        if (not s.split or s.transmitting or s.locked or busy
+                or self.rig_state != "connected" or rx_mode == tx_mode):
+            self._mode_mismatch_since = None
+            return
+        now = time.monotonic()
+        since = getattr(self, "_mode_mismatch_since", None)
+        if since is None:
+            self._mode_mismatch_since = now
+            self.after(int(self.SPLIT_MODE_GRACE_S * 1000) + 100, self.refresh)
+            return
+        if now - since < self.SPLIT_MODE_GRACE_S:
+            return
+        self._mode_mismatch_since = now          # no sooner than another grace period
+        step = getattr(self.connection, "copy_mode_then", None)
+        if callable(step) and step(None):
+            self._offset_message = (f"vfo {s.tx_vfo} set to {rx_mode}, like vfo "
+                                    f"{s.rx_vfo}", now + 6)
+
     def _split_note(self, s):
         """
         FIX (2026-12-16): what the TX panel's note adds in split -- a passing
@@ -5864,7 +5904,8 @@ class UbitxCecDesktop(sCTk):
                     console.debug("app", "band change (remembered)", self.model.active, hz, mode)
                     self.sdr.frame_band(freq, endfreq)
                     self.connection.set_role_frequency("rx", hz)
-                    self.connection.set_mode(mode)
+                    # FIX (2026-12-16): both VFOs in split -- see below.
+                    self.connection.set_mode_everywhere(mode)
                     self.mode_picker.set(mode)
                     break
                 console.debug("app", "band change", self.model.active, freq)
@@ -5886,7 +5927,10 @@ class UbitxCecDesktop(sCTk):
                     mode = "CWL" if freq < 10_000_000 else "CWU"
                 else:
                     mode = "LSB" if freq < 10_000_000 else "USB"
-                self.connection.set_mode(mode)
+                # FIX (2026-12-16): set_mode_everywhere, as the mode buttons
+                # do -- set_mode reached only the receive VFO, so a band
+                # change in split left transmit in the old mode (Mark).
+                self.connection.set_mode_everywhere(mode)
                 self.mode_picker.set(mode)    #MJH #probably shouldnt be here as rig should set it
                 break
 
@@ -6915,6 +6959,7 @@ class UbitxCecDesktop(sCTk):
         self._show_log_button()  # FIX (2026-11-10): greyed while logging is off
         self._show_cw()          # FIX (2026-11-06): the keyer, as reported
         self._note_band_spot()   # FIX (2026-12-16): band memory, RC3 item 8
+        self._keep_split_modes() # FIX (2026-12-16): one mode on both VFOs in split
         self._show_front_end()   # FIX (2026-11-10): ATT and IFS, as reported
         self._show_callsign()    # FIX (2026-11-06): the rig's callsign
 
