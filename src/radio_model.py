@@ -529,6 +529,17 @@ class RadioModel:
     # say which band a frequency is in and whether what transmit puts on the
     # air stays inside one.
     # ------------------------------------------------------------------
+    def rx_station_hz(self):
+        """
+        FIX (2026-12-16): WHERE A STATION YOU HEAR IS -- the receive dial, plus
+        the CW offset in CW: a station heard at your sidetone pitch is where
+        your own carrier would be in simplex (role_frequency("tx") out of
+        split). The point split offsets are measured from: "up 1" is 1 kHz
+        above the DX, not above the dial (Mark: "why wouldn't it be 1000 +
+        sidetone?"). Equal to the dial in SSB.
+        """
+        return self.role_frequency("rx") + self.cw_tx_offset(self.mode_of(self.rx_vfo))
+
     @classmethod
     def band_of(cls, hz):
         """The amateur band holding hz, or None."""

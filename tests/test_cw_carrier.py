@@ -158,20 +158,38 @@ def _():
     assert writes == [(14_030_000, "CWL")], writes
     assert link._tx_write_then is not None
 
-@case("the split note: TX carrier against the RX dial -- 'up 1' reads 1 kHz above rx in CW")
+@case("the split note: TX carrier against the station heard -- 'up 1' reads 1 kHz above rx in CW")
 def _():
     code = lift("UbitxCecDesktop", {"_split_note"})["_split_note"]
     import time as _t
     ns = {"time": _t}; exec(code, ns)
     w = types.SimpleNamespace()
-    # CWL: RX dial 14.000.000; up 1 put B's dial at 14.000.300 (carrier 14.001.000)
-    m = model(14_000_000, "CWL", b_hz=14_000_300, b_mode="CWL", split=True)
+    # CWL: RX dial 14.000.000, DX at 14.000.700; up 1 puts B's dial at
+    # 14.001.000 (carrier 14.001.700)
+    m = model(14_000_000, "CWL", b_hz=14_001_000, b_mode="CWL", split=True)
     assert ns["_split_note"](w, m) == "1 kHz above rx", ns["_split_note"](w, m)
-    m0 = model(14_000_000, "CWL", b_hz=13_999_300, b_mode="CWL", split=True)
+    m0 = model(14_000_000, "CWL", b_hz=14_000_000, b_mode="CWL", split=True)
     assert ns["_split_note"](w, m0) == "on the rx frequency"
     assert ns["_split_note"](w, model(14_000_000, "USB")) == ""          # out of split
     w._offset_message = ("vfo b set to CWL, like vfo a, for split", _t.monotonic() + 5)
     assert ns["_split_note"](w, m).startswith("vfo b set to CWL")
+
+@case("split offsets: from the station heard -- CWL 14.000.000, up 1 transmits 14.001.700, 0 is zero-beat")
+def _():
+    code = lift("uBITX_Link", {"set_split_offset"}, "ubitx_link.py")["set_split_offset"]
+    ns = {"STEP_SETTLE_MS": 0}; exec(code, ns)
+    for mode, off, b_dial, carrier in (("CWL", 1000, 14_001_000, 14_001_700),
+                                       ("CWL", 0, 14_000_000, 14_000_700),
+                                       ("CWU", 1000, 14_001_000, 14_000_300),
+                                       ("USB", 5000, 14_005_000, 14_005_000)):
+        writes = []
+        m = model(14_000_000, mode, split=True)
+        link = types.SimpleNamespace(_model=m, _begin_borrowed_write=lambda hz: writes.append(hz))
+        ns["set_split_offset"](link, off)
+        assert writes == [b_dial], (mode, off, writes)
+        m.set_frequency("b", writes[0])
+        assert m.role_frequency("tx") == carrier, (mode, off, m.role_frequency("tx"))
+        assert m.role_frequency("tx") - m.rx_station_hz() == off
 
 @case("link: copy_active_then runs `then` when the borrow hands the slot back")
 def _():

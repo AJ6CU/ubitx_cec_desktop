@@ -5612,17 +5612,18 @@ class UbitxCecDesktop(sCTk):
         how far transmit sits from receive. It was under the split buttons;
         Mark wanted it with the TX panel's other notes.
 
-        Measured from what the panels SHOW -- the TX carrier against the RX
-        dial -- so "up 1" reads "1 kHz above rx" in CW too. It compared the
-        two dials, and in CW read the button's offset less the sidetone
-        ("0.3 kHz above rx" after up 1 in CWL).
+        Measured as the offset buttons are: the TX carrier against the station
+        you hear (RadioModel.rx_station_hz), so "up 1" reads "1 kHz above rx"
+        in CW too.
         """
         message = getattr(self, "_offset_message", None)
         if message and time.monotonic() < message[1]:
             return message[0]
         if not s.split:
             return ""
-        delta = s.role_frequency("tx") - s.role_frequency("rx")
+        # FIX (2026-12-16): against the station you hear (rx_station_hz), as
+        # the offset buttons now measure -- "up 1" reads 1 kHz above rx.
+        delta = s.role_frequency("tx") - s.rx_station_hz()
         if delta == 0:
             return "on the rx frequency"
         return f"{abs(delta) / 1000:g} kHz {'above' if delta > 0 else 'below'} rx"
@@ -5751,7 +5752,7 @@ class UbitxCecDesktop(sCTk):
         # display for several hundred milliseconds -- the same lag the dial
         # had until it began drawing its own target, and fixed the same way.
         self.panel_tx.show_pending(
-            self.model.role_frequency("rx") + khz * 1000)
+            self.model.rx_station_hz() + khz * 1000)    # FIX (2026-12-16): from the station heard
 
     def _swap(self):
         """

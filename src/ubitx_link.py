@@ -2258,8 +2258,12 @@ class uBITX_Link:
         """
         m = self._model
         other = "b" if m.active == "a" else "a"
+        # FIX (2026-12-16): from the station you hear (rx_station_hz) -- the
+        # receive dial plus the CW offset in CW -- so "up 1" is 1 kHz above
+        # the DX and 0 is zero-beat. From the bare dial, every CW offset came
+        # out one sidetone short.
         vfo_hz = m.transmit_vfo_hz(other,
-                                   m.role_frequency("rx") + int(offset_hz))
+                                   m.rx_station_hz() + int(offset_hz))
         if m.split:
             self._begin_borrowed_write(vfo_hz)
         else:
