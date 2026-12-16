@@ -53,6 +53,22 @@ import console
 
 MODES = ("DFT", "ERR", "LSB", "USB", "CWL", "CWU")
 
+
+def s_reading(value):
+    """
+    FIX (2026-12-16): A SIGNAL ON THE S-METER'S SCALE IN WORDS -- "S5", "S9",
+    "S9+12 dB". The scale (SDR_Link.s_units, model.s_value) runs 0 to 9 for
+    S0 to S9, then 9 plus the decibels over S9, as the meter draws it. The
+    scan's hold message printed it as "S{value}", so a strong FT8 signal read
+    "S12" -- there is no S12; it was S9+3 dB (RC3 item 7).
+    """
+    if value is None:
+        return ""
+    if value <= 9.0:
+        return f"S{max(0.0, value):.0f}"
+    over = round(value - 9.0)
+    return f"S9+{over} dB" if over > 0 else "S9"
+
 # The rig's memory channels. All twenty carry a frequency and a mode; only the
 # first nine carry a label, because the tenth label slot is broken in the v2
 # CEC firmware (see EEPROM.py). Slot 10 onward is still a full channel -- it

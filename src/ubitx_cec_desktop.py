@@ -67,7 +67,7 @@ import globalvars as gv
 from configuration import ConfigurationManager
 from channel_sets import ChannelSets, LABEL_MAX as SET_LABEL_MAX
 from serial_ports import list_rig_ports, parse_rig_port, open_rig_port
-from radio_model import RadioModel, LABEL_SLOTS, CHANNEL_SLOTS
+from radio_model import RadioModel, LABEL_SLOTS, CHANNEL_SLOTS, s_reading
 from sdr_link import SDR_Link
 from scanner import Scanner
 import sdr_programs
@@ -4273,7 +4273,8 @@ class UbitxCecDesktop(sCTk):
     def _scan_held(self, index, level):
         """FIX (2026-11-06): a signal is holding the scan -- or has let it go."""
         if level is not None:
-            self._notify(f"scan holding -- signal S{level:.0f}", seconds=3600)
+            # FIX (2026-12-16): "S9+3 dB", not "S12" -- see radio_model.s_reading.
+            self._notify(f"scan holding -- signal {s_reading(level)}", seconds=3600)
         else:
             self._notify("scan moving on -- the signal dropped")
 
