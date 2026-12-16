@@ -1455,6 +1455,11 @@ class SDR_Link:
     # Stopping restores all three as they were; leaving CW stops it, and
     # the filter is then the new mode's, not restored.
     DECODE_FILTER_HZ = 250
+    #
+    # FIX (2026-12-16): ONLY WHERE IT HELPS -- profile.decode_setup, i.e.
+    # SDRangel. SDRoxide and Brown decode before AGC and the peak filter:
+    # the set-up changed nothing their decoders heard, and with AGC off the
+    # operator's audio clipped. For them DEC just starts the decoder.
 
     def _set_decoding(self, on, restore_filter=True):
         if on == self._decoding:
@@ -1462,6 +1467,13 @@ class SDR_Link:
         if on:
             if not self.controller.set_decoder(True):
                 console.warn(f"[sdr] {self.profile.name}'s CW decoder could not be started")
+                return
+            if not getattr(self.profile, "decode_setup", True):
+                self._decode_saved = {}
+                self._decoding = True
+                console.debug("sdr", f"[sdr] decoding CW through {self.profile.name} "
+                                     "(receiver left as it is)")
+                self._audio_changed()
                 return
             self._decode_saved = {
                 "filter": self.controller.filter_width,

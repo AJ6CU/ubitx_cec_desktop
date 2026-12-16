@@ -144,6 +144,14 @@ class Profile:
         # the DEC lamp listens there. None: no decoder (the default). SDRoxide
         # sends there only once its "Decoded CW over UDP" is released and
         # switched on; see SDROXIDE_UPGRADE.md.
+        # FIX (2026-12-16): whether turning DEC on also SETS THE RECEIVER
+        # for it (250 Hz, AGC off, CW peak on -- SDR_Link._set_decoding).
+        # Only SDRangel: its Morse Decoder hears the channel's audio, after
+        # AGC and the filter. SDRoxide and Brown decode from a tap before
+        # AGC and the peak filter, so there it changed nothing the decoder
+        # heard -- and, with AGC off, the operator's audio clipped (RC3
+        # item 2). Default: on for a REST program, off otherwise.
+        self.decode_setup = bool(entry.get("decode_setup", self.protocol == "rest"))
         port = entry.get("decoder_udp_port")
         self.decoder_udp_port = int(port) if port else None
         # FIX: what the signal reading is measured in. "dBFS" (the default):
