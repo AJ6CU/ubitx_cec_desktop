@@ -96,6 +96,10 @@ class Scanner:
         self._settled_at = None       # monotonic time the rig arrived
         self.holding = False          # waiting on a channel with a signal
         self._below_since = None
+        # FIX (2026-12-16): channels left out for the rest of this scan --
+        # see exclude(). By (frequency, mode), so an edit that moves rows
+        # doesn't leave out the wrong one. Cleared by every start().
+        self._excluded = set()
 
         # Called with the index each time a channel is reached, and with None
         # and a reason when the scan stops. Set by the owner. on_hold: called
@@ -121,6 +125,7 @@ class Scanner:
                 S-units; None scans by time alone.
         """
         self.stop(None)
+        self._excluded = set()          # FIX (2026-12-16): see exclude()
         self._channels = channels
         self._signal = signal
         self._threshold = threshold if signal is not None else None
@@ -174,6 +179,29 @@ class Scanner:
                 self.on_hold(self.index, None)
         self._advance()
 
+    def exclude(self):
+        """
+        FIX (2026-12-16): SKIP, AS SDROXIDE MEANS IT -- leaves the channel
+        being listened to out for the rest of this scan, and moves on. The
+        next start() includes it again; nothing is saved to the set. (The
+        old "Skip" button, which only moved on, is now "Next" -- skip() --
+        like SDRoxide's ">>"; Mark, 2026-12-16.)
+        """
+        if not self.running or self.index is None:
+            return
+        channels = self._channels() if self._channels else []
+        if 0 <= self.index < len(channels):
+            self._excluded.add(self._key(channels[self.index]))
+        self.skip()
+
+    @staticmethod
+    def _key(channel):
+        """FIX (2026-12-16): a channel's identity for exclude()."""
+        try:
+            return int(channel.get("freq") or 0), channel.get("mode")
+        except (TypeError, ValueError):
+            return None, channel.get("mode")
+
     def _stopped(self, reason):
         if callable(self.on_stop):
             self.on_stop(reason)
@@ -191,7 +219,7 @@ class Scanner:
         first = start if inclusive else start + 1
         for offset in range(count):
             i = (first + offset) % count
-            if channels[i].get("freq"):
+            if channels[i].get("freq") and self._key(channels[i]) not in self._excluded:
                 return i
         return None
 
@@ -277,7 +305,9 @@ class Scanner:
             return
         following = self._next_usable(self.index if self.index is not None else -1)
         if following is None:
-            self.stop("nothing left to scan -- every channel is empty")
+            # FIX (2026-12-16): or every one skipped -- see exclude().
+            self.stop("nothing left to scan -- every channel skipped" if self._excluded
+                      else "nothing left to scan -- every channel is empty")
             return
         self._go_to(following)
 

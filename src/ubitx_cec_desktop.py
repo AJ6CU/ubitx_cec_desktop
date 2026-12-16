@@ -3518,10 +3518,16 @@ class UbitxCecDesktop(sCTk):
         self.scan_button = sCTkButtonPrimary(actions, text="▶ Scan", width=90,
                                              command=self._toggle_scan)
         self.scan_button.pack(side="left", padx=(24, 4))
-        # FIX (2026-11-06): SKIP -- on to the next channel, while scanning.
-        self.skip_button = sCTkButtonSecondary(actions, text="⏭ Skip", width=70,
+        # FIX (2026-11-06): NEXT -- on to the next channel, while scanning.
+        # FIX (2026-12-16): named as SDRoxide names them (Mark): its ">>"
+        # moves on, its "Skip" leaves the channel out for the whole scan. This
+        # was "Skip" and only moved on; now "Next", with a real Skip beside it.
+        self.skip_button = sCTkButtonSecondary(actions, text="⏭ Next", width=70,
                                                command=self._skip_channel)
-        self.skip_button.pack(side="left", padx=(0, 8))
+        self.skip_button.pack(side="left", padx=(0, 4))
+        self.exclude_button = sCTkButtonSecondary(actions, text="Skip", width=56,
+                                                  command=self._exclude_channel)
+        self.exclude_button.pack(side="left", padx=(0, 8))
         self.dwell_entry = sCTkEntryPrimary(actions, width=48)
         self.dwell_entry.pack(side="left")
         self.dwell_entry.insert(0, str(self.channel_sets.dwell_seconds))
@@ -4243,8 +4249,9 @@ class UbitxCecDesktop(sCTk):
 
         # Scan: Stop while running. Otherwise only with something to scan --
         # and for the rig's set, only once it is read and not being written.
-        # FIX (2026-11-06): Skip only while a scan runs.
+        # FIX (2026-11-06): Next (and Skip) only while a scan runs.
         self.skip_button.state("normal" if self.scanner.running else "disabled")
+        self.exclude_button.state("normal" if self.scanner.running else "disabled")
         if self.scanner.running:
             self.scan_button.configure(text="■ Stop")
             self.scan_button.state("normal")
@@ -4351,9 +4358,14 @@ class UbitxCecDesktop(sCTk):
         return level
 
     def _skip_channel(self):
-        """FIX (2026-11-06): the scan moves on to the next channel now."""
+        """FIX (2026-11-06): NEXT -- the scan moves on to the next channel now."""
         if self.scanner.running:
             self.scanner.skip()
+
+    def _exclude_channel(self):
+        """FIX (2026-12-16): SKIP -- this channel is left out for the rest of the scan."""
+        if self.scanner.running:
+            self.scanner.exclude()
 
     def _scan_held(self, index, level):
         """FIX (2026-11-06): a signal is holding the scan -- or has let it go."""

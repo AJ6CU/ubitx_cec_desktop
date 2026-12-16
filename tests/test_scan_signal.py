@@ -175,4 +175,34 @@ def _():
         r.cp_UX_S_Meter_Value(list(f"pm.cp.val={bad}\xff\xff\xff"))
     assert r._model.s_value == 3.0, r._model.s_value
 
+
+# FIX (2026-12-16): Skip as SDRoxide means it -- out for the rest of the scan.
+@case("Skip leaves the channel out for the rest of the scan; Next only moves on")
+def _():
+    s, clock, tuned, held = scan({1: 7.0})
+    clock.run(3)                                  # held on channel 1
+    assert s.index == 1 and s.holding, (s.index, s.holding)
+    assert hasattr(s, "exclude"), "no exclude()"
+    s.exclude()                                   # Skip
+    clock.run(12)
+    assert 7100000 not in tuned[2:], tuned        # never back to channel 1
+    assert tuned[2:6] == [7200000, 7000000, 7200000, 7000000], tuned
+
+@case("Skip is forgotten at the next start")
+def _():
+    s, clock, tuned, held = scan({})
+    clock.run(2.5); s.exclude()
+    s.start(lambda: CH, dwell_seconds=2)
+    s.watch()
+    assert s._excluded == set(), s._excluded
+
+@case("every channel skipped: the scan stops and says so")
+def _():
+    s, clock, tuned, held = scan({})
+    stops = []
+    s.on_stop = stops.append
+    for _ in range(3):
+        s.exclude()
+    assert not s.running and stops and "skipped" in stops[-1], (s.running, stops)
+
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")
