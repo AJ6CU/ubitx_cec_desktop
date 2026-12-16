@@ -867,9 +867,7 @@ class RolePanel(sCTkFrame):
         step = self.display.step()
         now = time.monotonic()
 
-        # FIX (2026-12-16): the panel's own figure -- the carrier in CW, on
-        # receive too (RadioModel.shown_frequency) -- and the target in it.
-        confirmed = radio.model.shown_frequency(self._role)
+        confirmed = radio.model.role_frequency(self._role)
         if (self._target is None
                 or now - self._target_at > TURN_ACCUMULATE_SECONDS):
             base = confirmed
@@ -881,13 +879,7 @@ class RolePanel(sCTkFrame):
 
         # role_frequency, NOT frequency: frequency() takes a VFO NAME, and a
         # role passed to it returns VFO B whatever the dial computed.
-        # FIX (2026-12-16): receive is shown as the carrier in CW, so the CW
-        # offset comes off again before the write -- set_role_frequency takes
-        # the receive DIAL. (Transmit: the link converts, as before.)
-        hz = self._target
-        if self._role == "rx":
-            hz -= radio.model.rx_carrier_offset()
-        radio.connection.set_role_frequency(self._role, hz)
+        radio.connection.set_role_frequency(self._role, self._target)
 
     def update_view(self, radio):
         is_tx = self._role == "tx"
@@ -917,9 +909,7 @@ class RolePanel(sCTkFrame):
                     self.standby.pack_forget()
                     self._standby_shown = False
             else:
-                # FIX (2026-12-16): the carrier, like the panels -- it read
-                # the dial (14.044.450 where split's TX then showed 14.043.750).
-                hz = radio.carrier(other)
+                hz = radio.frequency(other)
                 self.standby.configure(
                     text=f"vfo {other}   {hz // 1_000_000}."
                          f"{(hz // 1000) % 1000:03d}.{hz % 1000:03d}")
@@ -955,7 +945,7 @@ class RolePanel(sCTkFrame):
         # than never. It is also bounded -- the target expires with the same
         # timeout that governs the accumulator, so a lost confirmation shows
         # reality again rather than a number nobody agreed to.
-        confirmed = radio.shown_frequency(self._role)    # FIX (2026-12-16)
+        confirmed = radio.role_frequency(self._role)
         if self._target is not None:
             if (confirmed == self._target
                     or time.monotonic() - self._target_at
@@ -976,17 +966,21 @@ class RolePanel(sCTkFrame):
             # Receiver Incremental Tuning moves only the receiver -- the ARRL
             # definition -- so saying otherwise on screen describes the
             # opposite of what the radio is doing.
-            # FIX (2026-12-16): the held CARRIER in CW, as the figures show
-            # -- the transmit figure already is it, so no offset note.
-            held = radio.formatted(radio.rit_base_hz
-                                   + radio.cw_tx_offset(radio.mode_of(radio.tx_vfo)))
-            self.note.configure(text=f"held by rit at {held}")
+            held = radio.formatted(radio.rit_base_hz)
+            if radio.mode_of(radio.tx_vfo).startswith("CW"):
+                self.note.configure(
+                    text=f"held by rit at {held}  ·  "
+                         f"{radio.cw_offset_note(radio.mode_of(radio.tx_vfo))}")
+            else:
+                self.note.configure(text=f"held by rit at {held}")
         elif is_tx and not radio.split:
             if radio.mode_of(radio.tx_vfo).startswith("CW"):
-                # FIX (2026-12-16): receive shows the carrier too now, so the
-                # two figures agree and there is no difference to explain --
-                # the dial is on the receive panel's note.
-                self.note.configure(text="follows rx")
+                # Says BOTH things. This branch used to win outright, so out
+                # of split a CW transmit frequency was quietly offset with
+                # nothing on screen explaining the difference from receive.
+                self.note.configure(
+                    text=f"follows rx  ·  "
+                         f"{radio.cw_offset_note(radio.mode_of(radio.tx_vfo))}")
             else:
                 self.note.configure(text="follows rx — turn Split on to set it")
         elif radio.locked:
@@ -997,10 +991,8 @@ class RolePanel(sCTkFrame):
             # the default happened to be rather than what is applied.
             # The sign comes from the model: +tone in CWL, -tone in CWU. The
             # minus written here before was only ever right for CWU.
-            # FIX (2026-12-16): the figure is the carrier; the note gives the
-            # dial it comes from, as the receive panel does.
             self.note.configure(
-                text=f"dial {radio.formatted(radio.frequency(radio.tx_vfo))}")
+                text=radio.cw_offset_note(radio.mode_of(radio.tx_vfo)))
         elif not is_tx and radio.rit:
             # From the MODEL, not composed here. This used to take the VFO as
             # the "base" -- which under the rig's RIT is the frequency being
@@ -1008,12 +1000,6 @@ class RolePanel(sCTkFrame):
             # and one place deciding the wording means the two panels and any
             # other window cannot disagree about it.
             self.note.configure(text=radio.role_note("rx"))
-        elif not is_tx and radio.rx_carrier_offset():
-            # FIX (2026-12-16): RECEIVE IN CW SHOWS THE CARRIER (RC3 item 10);
-            # the dial it comes from is here, in small print.
-            self.note.configure(
-                text=f"dial {radio.formatted(radio.frequency(radio.rx_vfo))}"
-                     f"  ·  step {self._readable_step()}")
         else:
             self.note.configure(text=f"step {self._readable_step()}")
 
@@ -5712,7 +5698,7 @@ class UbitxCecDesktop(sCTk):
         # display for several hundred milliseconds -- the same lag the dial
         # had until it began drawing its own target, and fixed the same way.
         self.panel_tx.show_pending(
-            self.model.shown_frequency("rx") + khz * 1000)    # FIX (2026-12-16)
+            self.model.role_frequency("rx") + khz * 1000)
 
     def _swap(self):
         """
@@ -6793,7 +6779,7 @@ class UbitxCecDesktop(sCTk):
         ]
         if s.split:
             fields.append(("freq_rx", "RX frequency (MHz)",
-                           f"{s.shown_frequency('rx') / 1_000_000:.6f}"))
+                           f"{s.role_frequency('rx') / 1_000_000:.6f}"))
         fields += [
             ("band", "Band", logbook.adif_band(s.band_of(tx_hz) or s.band_name(s.tx_vfo))),
             ("mode", "Mode", logbook.adif_mode(s.mode)),

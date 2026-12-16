@@ -2258,11 +2258,8 @@ class uBITX_Link:
         """
         m = self._model
         other = "b" if m.active == "a" else "a"
-        # FIX (2026-12-16): from the receive figure as SHOWN -- the carrier in
-        # CW now (RadioModel.shown_frequency) -- so 0 is zero-beat and the gap
-        # between the panels is still exactly the button's.
         vfo_hz = m.transmit_vfo_hz(other,
-                                   m.shown_frequency("rx") + int(offset_hz))
+                                   m.role_frequency("rx") + int(offset_hz))
         if m.split:
             self._begin_borrowed_write(vfo_hz)
         else:

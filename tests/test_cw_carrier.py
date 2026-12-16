@@ -1,9 +1,8 @@
 """
-RC3 items 3, 4 and 10 (Mark, 2026-12-16):
-- in CW both panels show the carrier, the dial as small print, and tuning
-  receive still writes the dial;
-- the small VFO B figure, Log QSO and split's offsets use the carrier; Log
-  QSO logs FREQ_RX in split (ADIF);
+RC3 items 3 and 4 (Mark, 2026-12-16):
+- RX shows the dial and TX the carrier in CW (patch 0043 took back 0042's
+  carrier on both panels -- Mark preferred the dial on RX);
+- Log QSO logs the TX carrier, and FREQ_RX in split (ADIF);
 - split with the other VFO out of band copies the active VFO first;
 - the TX panel warns when what is transmitted leaves the band (CW carrier,
   SSB's 3 kHz).
@@ -31,24 +30,12 @@ def model(hz=14_026_000, mode="CWU", b_hz=None, b_mode=None, split=False, tone=7
     return m
 
 # --- the model -----------------------------------------------------------------
-@case("CW out of split: RX and TX show the same carrier (14.025.300), the dial stays 14.026.000")
+@case("CW: RX shows the dial (14.026.000), TX the carrier (14.025.300)")
 def _():
     m = model()
-    assert m.shown_frequency("tx") == 14_025_300, m.shown_frequency("tx")
-    assert m.shown_frequency("rx") == 14_025_300, m.shown_frequency("rx")
-    assert m.role_frequency("rx") == 14_026_000, "the dial must not change"
-
-@case("CWL shows the carrier above the dial; SSB shows the dial as before")
-def _():
-    assert model(7_030_000, "CWL").shown_frequency("rx") == 7_030_700
-    m = model(14_200_000, "USB")
-    assert m.shown_frequency("rx") == m.shown_frequency("tx") == 14_200_000
-    assert m.rx_carrier_offset() == 0
-
-@case("the small VFO B figure: B's carrier (14.043.750 for a dial of 14.044.450)")
-def _():
-    m = model(14_026_000, "CWU", b_hz=14_044_450)
-    assert m.carrier("b") == 14_043_750, m.carrier("b")
+    assert m.role_frequency("rx") == 14_026_000, m.role_frequency("rx")
+    assert m.role_frequency("tx") == 14_025_300, m.role_frequency("tx")
+    assert not hasattr(m, "shown_frequency"), "0042's carrier display is back"
 
 @case("out of band: CWU on 14.000.000 transmits 13.999.300")
 def _():
@@ -117,36 +104,6 @@ def _():
     assert 'tx_hz = s.role_frequency("tx")' in body
     assert '("freq_rx", "RX frequency (MHz)"' in body and "if s.split:" in body
 
-@case("turning the RX dial in CW writes the dial, not the carrier")
-def _():
-    code = lift("RolePanel", {"_on_turn", "show_pending"})
-    import time as _t
-    ns = {"time": _t, "TURN_ACCUMULATE_SECONDS": 0.6}
-    P = type("P", (), {})
-    for n, c in code.items():
-        exec(c, ns); setattr(P, n, ns[n])
-    p = P.__new__(P)
-    p._role, p._target, p._target_at = "rx", None, 0.0
-    sent = []
-    m = model(14_026_000, "CWU")
-    p._app = types.SimpleNamespace(model=m, connection=types.SimpleNamespace(
-        set_role_frequency=lambda r, hz: sent.append((r, hz))))
-    p.display = types.SimpleNamespace(step=lambda: 100, set=lambda v: None)
-    p._on_turn(1)
-    assert p._target == 14_025_400, p._target          # the shown carrier, one step up
-    assert sent == [("rx", 14_026_100)], sent           # the dial, one step up
-
-@case("split offsets start from the receive figure as shown (0 = zero-beat in CW)")
-def _():
-    code = lift("uBITX_Link", {"set_split_offset"}, "ubitx_link.py")["set_split_offset"]
-    ns = {"STEP_SETTLE_MS": 0}; exec(code, ns)
-    writes = []
-    m = model(14_026_000, "CWU", split=True)
-    link = types.SimpleNamespace(_model=m, _begin_borrowed_write=lambda hz: writes.append(hz))
-    ns["set_split_offset"](link, 1000)
-    # TX carrier = RX carrier + 1 kHz = 14.026.300; B's dial for that in CWU = +700
-    assert writes == [14_027_000], writes
-
 @case("split with the other VFO out of band: A copied to B first, then split")
 def _():
     code = lift("UbitxCecDesktop", {"_split_from_copy"})["_split_from_copy"]
@@ -191,13 +148,13 @@ def _():
     l._tx_write_state = "awaiting-borrow"
     assert l.copy_active_then(lambda: None) is False     # busy: not started
 
-@case("TX panel: the out-of-band warning and the CW notes are wired")
+@case("TX panel: the out-of-band warning is wired; RX and VFO B show the dial")
 def _():
     src = open("ubitx_cec_desktop.py").read()
     body = src.split("    def update_view(self, radio):")[1].split("    def _readable_step(self):")[0]
     assert "radio.tx_out_of_band()" in body and "set_alarm_state(outside)" in body
     assert 'OUT OF BAND' in body
-    assert "radio.carrier(other)" in body, "the VFO B figure is not the carrier"
-    assert "radio.shown_frequency(self._role)" in body
+    assert "radio.role_frequency(self._role)" in body, "RX must show the dial"
+    assert "radio.frequency(other)" in body, "the VFO B figure is the dial, beside RX"
 
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")

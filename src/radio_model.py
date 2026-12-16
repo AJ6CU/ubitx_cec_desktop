@@ -524,35 +524,11 @@ class RadioModel:
         return hz
 
     # ------------------------------------------------------------------
-    # FIX (2026-12-16): THE CARRIER IN CW (RC3 items 3 and 10).
-    #
-    # In CW the uBITX transmits its sidetone's distance from the dial (see
-    # cw_tx_offset), and a station tuned to the sidetone pitch is on that
-    # same frequency. The transmit panel always showed the carrier; receive
-    # showed the dial, so out of split the two panels read 700 Hz apart for
-    # one signal (14.026.000 / 14.025.300). Most transceivers show the
-    # carrier in CW, on both sides. These are the DISPLAYED and LOGGED
-    # numbers only: role_frequency("rx") stays the dial, because the SDR,
-    # the channels, band memory and every tuning write work in dial values.
+    # FIX (2026-12-16): BANDS AND THE TRANSMITTED SIGNAL (RC3 items 3 and 4).
+    # Receive shows the dial and transmit the carrier (role_frequency); these
+    # say which band a frequency is in and whether what transmit puts on the
+    # air stays inside one.
     # ------------------------------------------------------------------
-    def carrier(self, which):
-        """What VFO `which` puts on the air: the VFO, plus the CW offset in CW."""
-        return self.frequency(which) + self.cw_tx_offset(self.mode_of(which))
-
-    def rx_carrier_offset(self):
-        """How far the receive figure sits from the receive dial: the CW offset in CW, else 0."""
-        return self.cw_tx_offset(self.mode_of(self.rx_vfo))
-
-    def shown_frequency(self, role):
-        """
-        The big figure on a role's panel. Transmit: role_frequency("tx"),
-        which already carries the CW offset (and RIT's hold). Receive: the
-        dial plus the CW offset, so in CW the two agree out of split.
-        """
-        if role == "tx":
-            return self.role_frequency("tx")
-        return self.role_frequency("rx") + self.rx_carrier_offset()
-
     @classmethod
     def band_of(cls, hz):
         """The amateur band holding hz, or None."""
