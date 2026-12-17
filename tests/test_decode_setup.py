@@ -1,5 +1,5 @@
 """
-DEC sets the receiver up (250 Hz, AGC off, CW peak on) only for SDRangel
+DEC sets the receiver up (200 Hz, AGC off, CW peak on) only for SDRangel
 -- RC3 item 2. SDRoxide and Brown decode before AGC and the peak filter.
 
     cd src; python3 ../tests/test_decode_setup.py .
@@ -29,6 +29,8 @@ fn = next(n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == "_
 ns = {"console": SimpleNamespace(warn=lambda *a: None, debug=lambda *a: None), "FILTER": "filter"}
 exec(textwrap.dedent(ast.get_source_segment(src, fn)), ns)
 set_decoding = ns["_set_decoding"]
+HZ = int(next(ast.literal_eval(n.value) for n in cls.body if isinstance(n, ast.Assign)
+              and getattr(n.targets[0], "id", "") == "DECODE_FILTER_HZ"))
 
 class Controller:
     def __init__(self):
@@ -39,7 +41,7 @@ class Controller:
 def link(key):
     c = Controller()
     l = SimpleNamespace(profile=sdr_programs.profile_for(key), controller=c,
-                        capabilities={"filter"}, DECODE_FILTER_HZ=250,
+                        capabilities={"filter"}, DECODE_FILTER_HZ=HZ,
                         _decoding=False, _decode_saved=None, audio=0)
     l.set_filter = lambda w: setattr(c, "filter_width", w)
     l.dsp_on = lambda f: c.dsp[f]
@@ -59,7 +61,7 @@ def _():
 def _():
     l, c = link(key_named("SDRangel"))
     set_decoding(l, True)
-    assert c.decoder and (c.filter_width, c.dsp) == (250, {"agc": False, "cw": True}), (c.filter_width, c.dsp)
+    assert c.decoder and (c.filter_width, c.dsp) == (200, {"agc": False, "cw": True}), (c.filter_width, c.dsp)
     set_decoding(l, False)
     assert not c.decoder and (c.filter_width, c.dsp) == (500, {"agc": True, "cw": False}), (c.filter_width, c.dsp)
 
@@ -80,5 +82,17 @@ def _():
     k = key_named("SDRoxide Brown")
     p = sdr_programs.Profile(k, {"name": "x", "protocol": "rigctl", "decode_setup": True})
     assert p.decode_setup is True
+
+@case("SDRangel's filter moves in 100 Hz steps: DEC asks for a width it can give (200)")
+def _():
+    assert HZ == 200, HZ
+
+@case("the decoded-CW line stays on screen with DEC off (the window keeps its height)")
+def _():
+    app = open("ubitx_cec_desktop.py").read()
+    body = app[app.index("    def _show_decode_strip(self):"):]
+    body = body[:body.index("\n    def ", 10)]
+    assert "grid_remove" not in body and ".grid(" not in body, "the strip still comes and goes"
+    assert "self.decode_strip.grid(row=3" in app, "the strip is not placed at build"
 
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")

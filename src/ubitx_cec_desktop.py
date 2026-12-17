@@ -2501,7 +2501,10 @@ class UbitxCecDesktop(sCTk):
         self.decode_label.configure(text=self._decode_tail(text) or " ")
 
     def _show_decode_strip(self):
-        """The decoded-CW strip, on screen only while DEC is on."""
+        """The decoded-CW strip: its text while DEC is on, "off" otherwise.
+
+        FIX (2026-12-16): the strip itself stays on screen (Mark: the window
+        grew when DEC came on); only what is in it changes."""
         strip = getattr(self, "decode_strip", None)
         if strip is None:
             return
@@ -2512,9 +2515,11 @@ class UbitxCecDesktop(sCTk):
         if on:
             self._decode_text = ""
             self.decode_label.configure(text=" ")
-            strip.grid(row=3, column=0, sticky="ew", padx=6, pady=(4, 2))
+            self.decode_off.pack_forget()
+            self.decode_label.pack(side="left", fill="x", expand=True, padx=(0, 8), pady=3)
         else:
-            strip.grid_remove()
+            self.decode_label.pack_forget()
+            self.decode_off.pack(side="left", fill="x", expand=True, padx=(0, 8), pady=3)
 
     def _update_s_meter(self):
         """
@@ -2926,9 +2931,9 @@ class UbitxCecDesktop(sCTk):
         role_row = sCTkFrame(page, fg_color="transparent", border_width=0)
         role_row.grid(row=2, column=0, sticky="ew", padx=6, pady=(2, 0))
 
-        # DECODED CW, along the bottom below the filter and bandwidth, while
-        # DEC is on -- and gone while it is off, so it costs no height the
-        # rest of the time. One line, filling from the left and then scrolling left;
+        # DECODED CW, along the bottom below the filter and bandwidth --
+        # always on screen since 2026-12-16 (see below); before, it came and
+        # went with DEC and the window changed height. One line, filling from the left and then scrolling left;
         # the decoder sends it in chunks about every three seconds. See
         # SDR_Link._set_decoding.
         # FIX (2026-11-11): 2 / 8, not 1 / 6 -- see the settings table.
@@ -2937,6 +2942,16 @@ class UbitxCecDesktop(sCTk):
         self.decode_label = sCTkLabelPrimary(self.decode_strip, text=" ",
                                              anchor="w")
         self.decode_label.pack(side="left", fill="x", expand=True, padx=(0, 8), pady=3)
+        # FIX (2026-12-16): THE LINE IS ALWAYS THERE (Mark: turning DEC on
+        # made Operate taller; keep it fixed). Shown from the start, and
+        # with DEC off it says so, dimmed, in place of the text -- so the
+        # window is the same height either way and nothing moves.
+        self.decode_off = sCTkLabelTertiary(self.decode_strip,
+                                            text="off  ·  turn DEC on, in CW, to decode here",
+                                            anchor="w")
+        self.decode_label.pack_forget()
+        self.decode_off.pack(side="left", fill="x", expand=True, padx=(0, 8), pady=3)
+        self.decode_strip.grid(row=3, column=0, sticky="ew", padx=6, pady=(4, 2))
         # A wider or narrower window holds more or less of the line.
         self.decode_strip.bind("<Configure>", self._draw_decoded, add="+")
         self._decode_text = ""

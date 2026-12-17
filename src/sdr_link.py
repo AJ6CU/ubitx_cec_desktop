@@ -1454,7 +1454,10 @@ class SDR_Link:
     # between elements), and the CW peak filter is turned on at the tone.
     # Stopping restores all three as they were; leaving CW stops it, and
     # the filter is then the new mode's, not restored.
-    DECODE_FILTER_HZ = 250
+    # FIX (2026-12-16): 200, not 250. SDRangel -- now the only program
+    # set up for decoding -- moves its filter in 100 Hz steps, and 250
+    # rounded to 200 (Mark, at the station). Asking for what it gives.
+    DECODE_FILTER_HZ = 200
     #
     # FIX (2026-12-16): ONLY WHERE IT HELPS -- profile.decode_setup, i.e.
     # SDRangel. SDRoxide and Brown decode before AGC and the peak filter:
