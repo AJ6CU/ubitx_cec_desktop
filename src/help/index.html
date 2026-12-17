@@ -69,6 +69,12 @@
   figure.missing img { display: none; }
   figure.missing .ph { display: block; }
   figcaption { color: var(--muted); font-size: 14px; margin-top: 6px; }
+  /* FIX (2026-12-16): the videos, three title cards in a row (RC3 item 11) */
+  .videos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; max-width: 900px; margin: 14px 0 8px; }
+  .videos a { display: block; text-align: center; color: var(--text); text-decoration: none; font-size: 14px; }
+  .videos img { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; display: block; margin-bottom: 6px; }
+  .videos a:hover img { border-color: var(--accent); }
+  @media (max-width: 820px) { .videos { grid-template-columns: 1fr; } }
   @media (max-width: 820px) {
     .wrap { grid-template-columns: 1fr; }
     nav { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); }
@@ -105,7 +111,7 @@
     h2 { break-before: page; border-top: 0; margin-top: 0; padding-top: 0; }
     h2, h3, h4, h5 { break-after: avoid; }
     pre { white-space: pre-wrap; word-break: break-all; overflow: visible; }
-    figure, .note, .todo, table, pre { break-inside: avoid; }
+    figure, .note, .todo, table, pre, .videos { break-inside: avoid; }
     figure { margin: 8pt 0 12pt; }
     figure img { max-height: 4.3in; max-width: 100%; width: auto; }
     figure.missing { display: none; }
@@ -134,6 +140,7 @@
   <!-- FIX (2026-11-21): the title goes back to the top (Mark) -->
   <div class="title"><a href="#top" title="Back to the top">uBITX CEC Desktop</a></div>
   <ol>
+    <li><a href="#videos">Videos</a></li>
     <li><a href="#getting-started">1. Getting started</a>
       <ol>
         <li><a href="#what-you-need">What you need</a></li>
@@ -187,6 +194,15 @@
 
 <p>You can QSY by either clicking on the waterfall, clicking/moving a virtual knob in the user interface or if you prefer, using the knob on the front of your radio. The SDR effectively replaces the RX side of your radio giving you a host of features and much better signal-to-noise ratio. The software runs on common laptops or desktops using the OS of your choice: Linux, Windows or macOS. And the software running on your laptop is much easier to use than squinting and trying to touch the right button on your screen!</p>
 
+
+<!-- FIX (2026-12-16): the videos, as in the README (RC3 item 11). Here they open in a new tab, which GitHub's README can't do. -->
+<h3 id="videos">Videos</h3>
+<div class="videos">
+  <a href="https://youtu.be/i3SgWCp2lnM" target="_blank"><img src="images/video-demo.jpg" alt="Play the demo: uBITX CEC Desktop, a big-screen front panel with an SDR receiver">The demo,<br>in ten minutes</a>
+  <a href="https://youtu.be/q9wRnVbvEuo" target="_blank"><img src="images/video-arranging-windows.jpg" alt="Play: arranging the windows to fit a smaller screen">Arranging the windows<br>on a smaller screen</a>
+  <a href="https://youtu.be/LO7_lAquv5Y" target="_blank"><img src="images/video-how-it-works.jpg" alt="Play: how it works, the radio, the SDR and the app">How it works:<br>radio, SDR and app</a>
+</div>
+<p>All of them in one place: the <a href="https://www.youtube.com/playlist?list=PLIH5yDktRyKs" target="_blank">uBITX CEC Desktop playlist</a> on YouTube.</p>
 
 <!-- ============================================================== -->
 <h2 id="getting-started">1. Getting started</h2>
