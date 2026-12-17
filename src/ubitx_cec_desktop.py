@@ -6055,6 +6055,7 @@ class UbitxCecDesktop(sCTk):
     FILTER_STEP_CW_FINE_HZ = 100
     FILTER_STEP_CW_COARSE_HZ = 300
     FILTER_STEP_SSB_HZ = 300
+    FILTER_CW_NARROWEST_HZ = 50     # set_filter's own floor
 
     def _filter(self, direction):
         """One step wider (+1) or narrower (-1), sized for the mode and width."""
@@ -6064,15 +6065,23 @@ class UbitxCecDesktop(sCTk):
         mode = str(self.model.mode_of(self.model.rx_vfo)).upper()
         if not mode.startswith("CW"):
             target = width + direction * self.FILTER_STEP_SSB_HZ
+        # FIX (2026-12-16): ON THE 100 Hz GRID below FILTER_CW_FINE_HZ (Mark:
+        # down from 500 went 400, 300, 200, 100, then 50; back up it went
+        # 150, 250, 350, 450, 500). The last step down asked for 0, which
+        # set_filter raised to its 50 Hz floor, and each step up added 100
+        # to 50. Now a fine step goes to the next grid line either way, 50
+        # stays the narrowest, and up from 50 is 100 -- so it retraces.
         elif direction > 0:
-            step = (self.FILTER_STEP_CW_FINE_HZ if width < self.FILTER_CW_FINE_HZ
-                    else self.FILTER_STEP_CW_COARSE_HZ)
-            target = min(width + step, max(width, self.FILTER_CW_FINE_HZ)) \
-                if width < self.FILTER_CW_FINE_HZ else width + step
+            if width < self.FILTER_CW_FINE_HZ:
+                fine = self.FILTER_STEP_CW_FINE_HZ
+                target = min((width // fine + 1) * fine, self.FILTER_CW_FINE_HZ)
+            else:
+                target = width + self.FILTER_STEP_CW_COARSE_HZ
         elif width > self.FILTER_CW_FINE_HZ:
             target = max(width - self.FILTER_STEP_CW_COARSE_HZ, self.FILTER_CW_FINE_HZ)
         else:
-            target = width - self.FILTER_STEP_CW_FINE_HZ
+            fine = self.FILTER_STEP_CW_FINE_HZ
+            target = ((width - 1) // fine) * fine or self.FILTER_CW_NARROWEST_HZ
         self.sdr.set_filter(target)
 
     def _about(self):
