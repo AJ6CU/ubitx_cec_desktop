@@ -1040,11 +1040,20 @@ class RolePanel(sCTkFrame):
                 self.note.configure(text=f"{self.note.cget('text')}  ·  {extra}")
 
         if is_tx:
+            # FIX (2026-12-17): TX LOCKED -- the radio's own transmit lock
+            # will refuse here (model.tx_locked_out: its table, its test on
+            # the dial, top edge excluded). Stronger than OUT OF BAND, which
+            # is the app's warning about the signal, so it is the one named.
+            locked = bool(getattr(radio, "tx_locked_out", lambda: False)())
             outside = bool(radio.tx_out_of_band())
-            if outside != getattr(self, "_out_of_band_shown", None):
-                self._out_of_band_shown = outside
-                self.role_label.set_alarm_state(outside)
-            if outside:
+            alarm = locked or outside
+            if alarm != getattr(self, "_out_of_band_shown", None):
+                self._out_of_band_shown = alarm
+                self.role_label.set_alarm_state(alarm)
+            if locked:
+                self.note.configure(text=f"TX LOCKED: the radio won't transmit here  ·  "
+                                         f"{self.note.cget('text')}")
+            elif outside:
                 self.note.configure(text=f"OUT OF BAND  ·  {self.note.cget('text')}")
 
     def _readable_step(self):

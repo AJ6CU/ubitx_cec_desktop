@@ -136,6 +136,24 @@ def _():
     assert not m.band_table.configured
     assert m.band_of(3_900_000) is None and m.band_of(3_700_000) == "80 m"   # 80 m to 3.800
 
+@case("TX LOCKED: the radio's own test -- the dial, from <= kHz < to")
+def _():
+    m = radio_model.RadioModel()
+    m.set_frequency("a", 14_350_000); m.set_mode("a", "CWU")
+    assert not m.tx_locked_out()                              # table not read yet
+    head, data = bt.encode(bt.REGIONS[2][1], tx_lock=True)
+    m.eeprom_settings.update(band_head=head, band_ranges_1=data[:20], band_ranges_2=data[20:])
+    m.band_table_read()
+    assert m.tx_locked_out()                                  # 14.350.000: the top edge is out
+    assert not m.tx_out_of_band()                             # though the CWU carrier (14.349.300) is in
+    m.set_frequency("a", 14_349_990); assert not m.tx_locked_out()
+    m.set_frequency("a", 14_000_000); assert not m.tx_locked_out()
+    m.set_frequency("a", 13_999_990); assert m.tx_locked_out()
+    head, data = bt.encode(bt.REGIONS[2][1], tx_lock=False)
+    m.eeprom_settings.update(band_head=head)
+    m.band_table_read()
+    m.set_frequency("a", 14_350_000); assert not m.tx_locked_out()     # no lock, no refusal
+
 @case("the app: read at connect, Bands… in Setup, forced open when not configured")
 def _():
     app = open("ubitx_cec_desktop.py").read()

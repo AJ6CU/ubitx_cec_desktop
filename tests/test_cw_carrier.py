@@ -250,8 +250,8 @@ def _():
 def _():
     src = open("ubitx_cec_desktop.py").read()
     body = src.split("    def update_view(self, radio):")[1].split("    def _readable_step(self):")[0]
-    assert "radio.tx_out_of_band()" in body and "set_alarm_state(outside)" in body
-    assert 'OUT OF BAND' in body
+    assert "radio.tx_out_of_band()" in body and "set_alarm_state(alarm)" in body
+    assert "OUT OF BAND" in body and "TX LOCKED" in body
     assert "radio.role_frequency(self._role)" in body, "RX must show the dial"
     assert "radio.frequency(other)" in body, "the VFO B figure is the dial, beside RX"
     assert "_split_note(radio)" in body, "the split note is not on the TX panel"

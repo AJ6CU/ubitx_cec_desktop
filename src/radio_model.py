@@ -607,6 +607,32 @@ class RadioModel:
         low, high = self.tx_signal_edges()
         return not any(lo <= low and high <= hi for _, lo, hi in self.BANDS)
 
+    def tx_dial_hz(self):
+        """
+        FIX (2026-12-17): the DIAL transmit uses -- the transmit VFO's, or
+        RIT's held frequency -- without the CW offset. What the radio's
+        transmit lock checks (ubitx_20.ino startTx: ritOn ? ritTxFrequency :
+        frequency).
+        """
+        if self.rit and not self.split and self.rit_base_hz:
+            return self.rit_base_hz
+        return self.frequency(self.tx_vfo)
+
+    def tx_locked_out(self):
+        """
+        FIX (2026-12-17): True when the RADIO will refuse to transmit: its
+        transmit lock is on and the dial is outside every band of its table,
+        by the firmware's own test -- from <= kHz < to, so the top edge itself
+        (14.350.000) is already out (Mark: "the radio refuses tx at exactly
+        the band edge"). Only once the radio's table is read; an unconfigured
+        radio has no lock.
+        """
+        table = self.band_table
+        if table is None or not table.tx_lock:
+            return False
+        khz = int(self.tx_dial_hz()) // 1000
+        return not any(lo <= khz < hi for lo, hi in table.ranges)
+
     def tuning_step_hz(self):
         """The active preset's size, which is also the rounding granularity."""
         index = max(1, min(len(self.tuning_presets),
