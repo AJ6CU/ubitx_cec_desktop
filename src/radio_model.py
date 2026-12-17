@@ -558,16 +558,18 @@ class RadioModel:
 
     def band_table_read(self):
         """
-        FIX (2026-12-17): the band table's two EEPROM reads are in (see
+        FIX (2026-12-17): the band table's three EEPROM reads are in (see
         uBITX_Link.BAND_READS): decoded with the firmware's own fallback rule,
         and self.BANDS made from it -- the band box, band memory, the
         out-of-band warning and split's copy all ask self.BANDS.
         """
         import band_table
         head = self.eeprom_settings.get("band_head")
-        ranges = self.eeprom_settings.get("band_ranges")
-        if head is None or ranges is None:
+        first = self.eeprom_settings.get("band_ranges_1")
+        second = self.eeprom_settings.get("band_ranges_2")
+        if head is None or first is None or second is None:
             return
+        ranges = list(first) + list(second)
         try:
             table = band_table.decode(head, ranges)
         except ValueError:

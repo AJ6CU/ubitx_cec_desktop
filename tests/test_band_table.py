@@ -97,25 +97,31 @@ def _():
     assert names == ["160 m", "80 m", "80 m 2", "40 m", "30 m", "20 m"], names
     assert bt.to_bands([(14000, 14350)])[0] == ("20 m", 14_000_000, 14_350_000)
 
-@case("the writes fit the firmware: <= 23 bytes, checksum sum < 256, right addresses")
+@case("reads and writes fit: <= 23 bytes, checksum sum < 256, replies within the reader's frame")
 def _():
     src = open("ubitx_link.py").read()
     node = next(n for n in ast.walk(ast.parse(src)) if isinstance(n, ast.Assign)
                 and getattr(n.targets[0], "id", "") == "RIG_EEPROM")
     specs = ast.literal_eval(node.value)
-    for name, addr, length in (("band_head", 260, 2), ("band_ranges", 262, 40),
+    frame = next(ast.literal_eval(n.value) for n in ast.parse(src).body if isinstance(n, ast.Assign)
+                 and getattr(n.targets[0], "id", "") == "READER_MAX_FRAME")
+    for name, addr, length in (("band_head", 260, 2),
                                ("band_ranges_1", 262, 20), ("band_ranges_2", 282, 20)):
         lsb, msb, n = specs[name][:3]
         assert (msb << 8 | lsb, n) == (addr, length), (name, lsb, msb, n)
-        if name != "band_ranges":                       # the writes
-            assert n <= 23 and lsb + msb + n < 256, (name, lsb + msb + n)
+        assert n <= 23 and lsb + msb + n < 256, (name, lsb + msb + n)
+        # the reply, 'pm.sh.txt="' + 2 hex characters a byte + '"' + ff ff ff,
+        # must fit the reader's longest report (a 40-byte read did not: Mark)
+        assert len('pm.sh.txt="') + 2 * n + 1 + 3 <= frame, (name, n, frame)
+    for name, spec in specs.items():                    # nothing longer anywhere
+        assert len('pm.sh.txt="') + 2 * spec[2] + 1 + 3 <= frame, (name, spec[2], frame)
 
 @case("the model uses the radio's bands once read: Region 1's 40 m stops at 7.200")
 def _():
     m = radio_model.RadioModel()
     assert m.band_of(7_250_000) == "40 m"                   # the app's own Region 2 list
-    m.eeprom_settings["band_head"], m.eeprom_settings["band_ranges"] = \
-        [list(x) for x in bt.encode(bt.REGIONS[1][1])]
+    head, data = bt.encode(bt.REGIONS[1][1])
+    m.eeprom_settings.update(band_head=head, band_ranges_1=data[:20], band_ranges_2=data[20:])
     m.band_table_read()
     assert m.band_table.configured and m.band_of(7_250_000) is None and m.band_of(7_100_000) == "40 m"
     assert m.band_of(5_355_000) == "60 m"
@@ -124,7 +130,8 @@ def _():
 @case("an unconfigured radio: the app shows the firmware's built-in bands")
 def _():
     m = radio_model.RadioModel()
-    m.eeprom_settings["band_head"], m.eeprom_settings["band_ranges"] = eeprom([], count=0)
+    head, data = eeprom([], count=0)
+    m.eeprom_settings.update(band_head=head, band_ranges_1=data[:20], band_ranges_2=data[20:])
     m.band_table_read()
     assert not m.band_table.configured
     assert m.band_of(3_900_000) is None and m.band_of(3_700_000) == "80 m"   # 80 m to 3.800

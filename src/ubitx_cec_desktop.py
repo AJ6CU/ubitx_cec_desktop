@@ -1344,8 +1344,8 @@ class UbitxCecDesktop(sCTk):
         self._band_read_asked = False
         self._bands_forced = False
         self.model.band_table = None
-        self.model.eeprom_settings.pop("band_head", None)
-        self.model.eeprom_settings.pop("band_ranges", None)
+        for name in ("band_head", "band_ranges_1", "band_ranges_2"):   # uBITX_Link.BAND_READS
+            self.model.eeprom_settings.pop(name, None)
         self._connected_note = self.rig_note
         self.after(RIG_ANSWER_MS, self._check_rig_answered)
         return True
@@ -6760,7 +6760,7 @@ class UbitxCecDesktop(sCTk):
         status.pack(side="left")
         restart = sCTkButtonSecondary(status_line, text="Restart rig",
                                       command=lambda: self.connection.restart_rig())
-        state = {"shown": None, "filled": False, "edited": False, "message": ""}
+        state = {"shown": None, "filled": None, "edited": False, "message": ""}
 
         def entered():
             """(ranges, problem) from the rows: filled rows only, in order."""
@@ -6788,8 +6788,11 @@ class UbitxCecDesktop(sCTk):
                 state["shown"] = shown
                 for w in starts + ends + [lock_box]:
                     w.configure(state="normal" if live else "disabled")
-                if table is not None and not state["filled"]:
-                    state["filled"] = True
+                # Filled from each table READ -- once, so typing isn't
+                # overwritten -- and again from the read-back after a write.
+                if (table is not None and state["filled"] != id(table)
+                        and not m.bands_writing):
+                    state["filled"] = id(table)
                     if table.configured:
                         fill(table.ranges)
                         lock.set(table.tx_lock)
@@ -6867,8 +6870,7 @@ class UbitxCecDesktop(sCTk):
             except ValueError as err:
                 state["message"] = f"Not written: {err}"
                 return
-            state["message"] = ""
-            state["filled"] = False         # refilled from what is read back
+            state["message"] = ""           # refilled from the read-back (paint)
 
         footer = sCTkFrame(body, fg_color="transparent", border_width=0)
         footer.pack(anchor="w", pady=(12, 0))

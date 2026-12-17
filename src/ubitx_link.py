@@ -65,8 +65,6 @@ CHANNEL_READ_PACE_MS = 50
 # is withdrawn from the queue and retried, so a lost reply cannot move any
 # other slot.
 CHANNEL_READ_TIMEOUT_MS = 800
-# FIX (2026-12-17): the band table's two EEPROM reads (uBITX_Link.RIG_EEPROM).
-BAND_READS = ("band_head", "band_ranges")
 CHANNEL_READ_RETRIES = 2
 
 # What a channel frequency may sensibly be -- globalvars' FREQ_BOUNDS. A slot
@@ -2445,14 +2443,16 @@ class uBITX_Link:
                   "display_option1": [0x69, 0x01, 1, 0x59, 0, 1],
                   "smeter_levels": [0xE6, 0x00, 8, 0x59, 0, 1],
                   # FIX (2026-12-17): THE BAND TABLE (RC3 item 15; band_table).
-                  # 260 count + transmit type, 262 the ten ranges. Read in one
-                  # go; WRITTEN in halves -- the firmware takes 23 data bytes
-                  # at most -- each fitting its checksum (6+1+20, 26+1+20).
+                  # 260 count + transmit type, 262 the ten ranges -- read and
+                  # written IN HALVES. Read: 40 bytes come back as 80 hex
+                  # characters, a report longer than READER_MAX_FRAME, dropped
+                  # as one "that never ended" (Mark, at the station). Written:
+                  # the firmware takes 23 data bytes at most. Each half fits
+                  # the write checksum (6+1+20, 26+1+20).
                   "band_head": [0x04, 0x01, 2, 0x59, 0, 1],
-                  "band_ranges": [0x06, 0x01, 40, 0x59, 0, 1],
                   "band_ranges_1": [0x06, 0x01, 20, 0x59, 0, 1],
                   "band_ranges_2": [0x1A, 0x01, 20, 0x59, 0, 1]}
-    BAND_READS = ("band_head", "band_ranges")    # also the module's BAND_READS
+    BAND_READS = ("band_head", "band_ranges_1", "band_ranges_2")
     CALLSIGN_KEY = 0x59
     CALLSIGN_MAX = 18
     SMETER_DISPLAY_BIT = 0x08
@@ -2545,7 +2545,7 @@ class uBITX_Link:
         except (TypeError, ValueError) as err:
             console.warn(f"[settings] could not decode {name}: {value!r} ({err})")
         # FIX (2026-12-17): the band table, once both halves are in.
-        if name in ("band_head", "band_ranges"):         # BAND_READS
+        if name in ("band_head", "band_ranges_1", "band_ranges_2"):     # BAND_READS
             self._model.band_table_read()
         self._finish_setting_request()
 
