@@ -59,8 +59,8 @@ def _():
 
 @case("band_of the carrier")
 def _():
-    assert radio_model.RadioModel.band_of(13_999_300) is None
-    assert radio_model.RadioModel.band_of(14_025_300) == "20 m"
+    assert radio_model.RadioModel().band_of(13_999_300) is None
+    assert radio_model.RadioModel().band_of(14_025_300) == "20 m"
 
 # --- the logbook ---------------------------------------------------------------
 QSO = dict(call="k1abc", band="20m", mode="CW", qso_date="20261216", time_on="1800",

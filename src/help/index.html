@@ -1234,7 +1234,7 @@ then restart the computer.</li>
   <li><b>TX panel (right).</b> The frequency you'll transmit on, with <span class="ui">off air</span> / <span class="ui">on air</span>. It shows a different VFO only in split. <span class="ui">TX off</span> is KD8CEC's practice mode: the radio keys everything but the transmit relay, so nothing goes out. Use it to practice CW.</li>
   <!-- FIX (2026-12-16): RC3 items 3, 4 and 10 -->
   <li><b>In CW, RX and TX differ by the sidetone.</b> RX shows the radio's dial. TX shows where you actually transmit: one sidetone away from the dial (below it in CWU, above in CWL), which is also where a station is when you hear it at your sidetone pitch. The note under TX gives the offset, for example "−700 Hz cw tone". Log QSO logs the TX frequency.</li>
-  <li><b>OUT OF BAND.</b> If any of what you'd transmit falls outside the ham bands, the <span class="ui">TX</span> badge turns red and the note under the TX figure starts with <b>OUT OF BAND</b>. In CW that's the carrier, so CWU on 14.000.000 is out (it transmits 700 Hz below). In SSB it's the 3 kHz the voice takes up: below the dial in LSB, so LSB on 7.000.000 is out, and above it in USB, so USB near a band's top edge is out. It's a warning only: your key and PTT go straight to the radio.</li>
+  <li><b>OUT OF BAND.</b> If any of what you'd transmit falls outside the radio's bands (see <a href="#bands">Bands</a>), the <span class="ui">TX</span> badge turns red and the note under the TX figure starts with <b>OUT OF BAND</b>. In CW that's the carrier, so CWU on 14.000.000 is out (it transmits 700 Hz below). In SSB it's the 3 kHz the voice takes up: below the dial in LSB, so LSB on 7.000.000 is out, and above it in USB, so USB near a band's top edge is out. It's a warning only: your key and PTT go straight to the radio.</li>
 </ul>
 
 <div class="note"><b>Which VFO is which in split.</b> The panel tells you: whatever VFO sits in the RX panel is the one you receive on, even if it's VFO B. The firmware's usual arrangement is receive on A, transmit on B, but A/B swaps them.</div>
@@ -1400,12 +1400,24 @@ then restart the computer.</li>
 <h4>Other settings</h4>
 <table>
   <tr><th>Button</th><th>What it's for</th></tr>
+  <tr><td><span class="ui">Bands…</span></td><td>The radio's own band table: see <a href="#bands">Bands</a> below.</td></tr>
   <tr><td><span class="ui">EEPROM settings…</span></td><td>Settings kept in the radio's memory: show the callsign at start-up, the S-meter reports switch, and the eight <b>S-meter levels</b> for the radio's S-meter sensor. Levels all at 0 read every signal as about S9; set them if you listen through the radio's sensor.</td></tr>
   <tr><td><span class="ui">Machine settings…</span></td><td>How uBITX CEC Desktop paces commands to the radio (the command headroom), and, under Advanced, the link's timings, with a reset. Leave these alone unless the radio misses commands.</td></tr>
   <tr><td><span class="ui">Backup and restore…</span></td><td>The radio's calibration and CW settings side by side with your config file and the radio's factory copy: <span class="ui">From the radio → Config file</span>, <span class="ui">Config file → To the radio</span> and <span class="ui">Factory → To the radio</span>. It lists the changes and asks before writing. Most take effect after a restart, and the dialog offers one. The factory copy itself is never written.</td></tr>
   <tr><td><span class="ui">SDR settings…</span></td><td>The SDR program's location, and the default filter widths for each mode.</td></tr>
   <tr><td><span class="ui">About…</span></td><td>Versions, including the firmware the radio reported, and where the settings are kept.</td></tr>
 </table>
+
+<!-- FIX (2026-12-17): the radio's band table (RC3 item 15) -->
+<h4 id="bands">Bands</h4>
+<p>The radio keeps its own list of up to ten bands. It decides where the radio's band button goes and, with the <b>transmit lock</b> on, where the radio will transmit at all: it refuses to key when its dial is outside every band. uBITX CEC Desktop reads this table when it connects and uses it for the band box, band memory and the OUT OF BAND warning, so they match what the radio does.</p>
+<ul>
+  <li><b>A radio not set up.</b> If the radio's table is empty or can't be used, the firmware falls back on a built-in one: 80 m to 3.800, the 60 m channels, and no transmit lock. When it connects to such a radio, uBITX CEC Desktop opens <span class="ui">Bands…</span> by itself, and does so at every connect until a table is written.</li>
+  <li><b>Filling it in.</b> <span class="ui">Region 1</span>, <span class="ui">Region 2</span> or <span class="ui">Region 3</span> fills the rows with that region's bands; change any edge you need to. Edges are in kHz, written 21.450 or 21450. Leave rows empty to use fewer bands, but keep at least five: with fewer, the radio ignores the table. The bands must go up in order and stay below 30 MHz.</li>
+  <li><b>Transmit only inside these bands</b> is on unless you turn it off. It's the radio's own lock, so it works whatever is connected to the radio.</li>
+  <li><span class="ui">Write to radio</span> asks first, then writes the table to the radio's memory and reads it back. The radio reads its table as it starts, so press <span class="ui">Restart rig</span> when it's offered.</li>
+</ul>
+<p class="note">The Region 3 preset is the IARU Region 3 plan. Japan's plan, with its two 80 m segments, can be typed in: rows in the same band are named "80 m" and "80 m 2".</p>
 
 <p>Everything uBITX CEC Desktop keeps is in one folder, <code>~/.ubitx_cec_desktop/</code>: settings, channel sets, window position, pinned pop-ups, and your own SDR program and control descriptions. See <a href="#your-files">Where your settings are kept</a> for each file and where the folder is on each platform.</p>
 

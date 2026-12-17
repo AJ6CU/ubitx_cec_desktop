@@ -54,7 +54,7 @@ class Stream:
 def app(port, with_parts=True):
     """A window with just what _open_rig and _close_rig touch."""
     w = types.SimpleNamespace(rig_stream=None, rig_state="unchosen", rig_note="",
-                              model=types.SimpleNamespace(reports=0))
+                              model=types.SimpleNamespace(reports=0, eeprom_settings={}, band_table=None))
     w.connection = NullRig()
     if with_parts:
         w.sdr = types.SimpleNamespace(_rig=w.connection)

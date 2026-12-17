@@ -65,6 +65,8 @@ CHANNEL_READ_PACE_MS = 50
 # is withdrawn from the queue and retried, so a lost reply cannot move any
 # other slot.
 CHANNEL_READ_TIMEOUT_MS = 800
+# FIX (2026-12-17): the band table's two EEPROM reads (uBITX_Link.RIG_EEPROM).
+BAND_READS = ("band_head", "band_ranges")
 CHANNEL_READ_RETRIES = 2
 
 # What a channel frequency may sensibly be -- globalvars' FREQ_BOUNDS. A slot
@@ -2297,7 +2299,10 @@ class uBITX_Link:
             return
         # FIX (2026-11-06): nor while the settings are being read -- the two
         # share the memory queue, and one reply would be filed against the other.
+        # FIX (2026-12-17): WAIT, not give up -- the band table is read at
+        # connect, and Channels opened meanwhile would otherwise stay unread.
         if self._model.settings_state == "reading":
+            self.root.after(CHANNEL_READ_TIMEOUT_MS, self.read_channels)
             return
 
         requests = []
@@ -2438,7 +2443,16 @@ class uBITX_Link:
     #   smeter_levels  230 (0x0E6): the 8 levels A7/4 is compared with
     RIG_EEPROM = {"callsign_head": [0x0C, 0x03, 2, 0x59, 0, 1],
                   "display_option1": [0x69, 0x01, 1, 0x59, 0, 1],
-                  "smeter_levels": [0xE6, 0x00, 8, 0x59, 0, 1]}
+                  "smeter_levels": [0xE6, 0x00, 8, 0x59, 0, 1],
+                  # FIX (2026-12-17): THE BAND TABLE (RC3 item 15; band_table).
+                  # 260 count + transmit type, 262 the ten ranges. Read in one
+                  # go; WRITTEN in halves -- the firmware takes 23 data bytes
+                  # at most -- each fitting its checksum (6+1+20, 26+1+20).
+                  "band_head": [0x04, 0x01, 2, 0x59, 0, 1],
+                  "band_ranges": [0x06, 0x01, 40, 0x59, 0, 1],
+                  "band_ranges_1": [0x06, 0x01, 20, 0x59, 0, 1],
+                  "band_ranges_2": [0x1A, 0x01, 20, 0x59, 0, 1]}
+    BAND_READS = ("band_head", "band_ranges")    # also the module's BAND_READS
     CALLSIGN_KEY = 0x59
     CALLSIGN_MAX = 18
     SMETER_DISPLAY_BIT = 0x08
@@ -2447,14 +2461,30 @@ class uBITX_Link:
         """EEPROM.py's entry for a setting, or RIG_EEPROM's."""
         return EEPROM.Mem_Address.get(name) or self.RIG_EEPROM[name]
 
-    def read_settings(self):
-        """Reads SETTING_READS into model.eeprom_settings."""
+    def read_settings(self, names=None):
+        """Reads SETTING_READS -- or just `names` -- into model.eeprom_settings.
+
+        FIX (2026-12-17): NAMES, for the band table read at connect. A read
+        asked for while one is running is ADDED to it, not dropped -- the
+        EEPROM dialog opened during the band read would otherwise get none
+        of its values. While the channels are being read or written, it
+        waits for them (tried again shortly)."""
         model = self._model
-        if model.settings_state == "reading" or \
-                model.channels_state in ("reading", "writing"):
+        names = tuple(names or self.SETTING_READS)
+        if model.settings_state == "reading" and getattr(self, "_setting_requests", None):
+            queued = {n for n, _ in self._setting_requests}
+            for name in names:
+                if name not in queued:
+                    spec = self._mem_spec(name)
+                    self._setting_requests.append((name, [
+                        self.toRadioCommandDict["TS_CMD_READMEM"], spec[EEPROM.lsb],
+                        spec[EEPROM.msb], spec[EEPROM.memLength], spec[EEPROM.charFlag]]))
+            return
+        if model.channels_state in ("reading", "writing"):
+            self.root.after(CHANNEL_READ_TIMEOUT_MS, lambda: self.read_settings(names))
             return
         requests = []
-        for name in self.SETTING_READS:
+        for name in names:
             spec = self._mem_spec(name)
             requests.append((name, [self.toRadioCommandDict["TS_CMD_READMEM"],
                                     spec[EEPROM.lsb], spec[EEPROM.msb],
@@ -2514,6 +2544,9 @@ class uBITX_Link:
             self._model.eeprom_settings[name] = self._decode_setting(name, value)
         except (TypeError, ValueError) as err:
             console.warn(f"[settings] could not decode {name}: {value!r} ({err})")
+        # FIX (2026-12-17): the band table, once both halves are in.
+        if name in ("band_head", "band_ranges"):         # BAND_READS
+            self._model.band_table_read()
         self._finish_setting_request()
 
     @staticmethod
@@ -3564,6 +3597,29 @@ class uBITX_Link:
         address, command = self._eeprom_write(spec, 0, data)
         self._queue_stored("callsign", (text, bool(show and text)), address, command)
 
+    def write_band_table(self, ranges, tx_lock=True):
+        """
+        FIX (2026-12-17): the band table into EEPROM (RC3 item 15): the two
+        halves of the ranges, then the count and type -- last, so a write cut
+        short leaves the old count over a half-written table rather than a new
+        count over old ranges. Then read back. The rig takes it as it boots.
+        """
+        import band_table
+        head, data = band_table.encode(ranges, tx_lock)
+        self._model.bands_writing = True
+        self.set_rig_bytes("band_ranges_1", data[:20])
+        self.set_rig_bytes("band_ranges_2", data[20:])
+        self.set_rig_bytes("band_head", head)
+
+    def _after_band_write(self, key):
+        """The last band write answered (or given up on): read the table back."""
+        if not key.startswith("band_"):
+            return
+        if any(w[0].startswith("band_") for w in getattr(self, "_cw_writes", [])):
+            return
+        self._model.bands_writing = False
+        self.read_settings(self.BAND_READS)
+
     def _queue_stored(self, name, value, address, command):
         queue = self.__dict__.setdefault("_cw_writes", [])
         queue[:] = [w for w in queue if w[0] != name]
@@ -3617,6 +3673,8 @@ class uBITX_Link:
         self._model.cw_write_failed = key
         self._model.changed()
         self._cw_write_attempts = 0
+        if str(key).startswith("band_"):
+            self._after_band_write(key)     # FIX (2026-12-17)
         self.root.after(STEP_SETTLE_MS, self._send_cw_write)
 
     def _on_cw_written(self, address):
@@ -3645,6 +3703,8 @@ class uBITX_Link:
             setattr(model, key, value)
         model.changed()
         self._cw_write_attempts = 0
+        if str(key).startswith("band_"):
+            self._after_band_write(key)     # FIX (2026-12-17)
         self.root.after(STEP_SETTLE_MS, self._send_cw_write)
         return True
 
@@ -3798,6 +3858,8 @@ class uBITX_Link:
                 key = queue.pop(0)[0]
                 self._model.cw_write_failed = key
                 self._model.changed()
+                if str(key).startswith("band_"):
+                    self._after_band_write(key)     # FIX (2026-12-17)
                 self._cw_write_attempts = 0
                 self.root.after(STEP_SETTLE_MS, self._send_cw_write)
             elif getattr(self, "_channel_writes", None):

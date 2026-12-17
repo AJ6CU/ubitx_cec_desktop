@@ -1339,6 +1339,13 @@ class UbitxCecDesktop(sCTk):
         # Give the rig time to answer the startup dump before believing it.
         self._report_retries = 0
         self._answer_waited_ms = 0
+        # FIX (2026-12-17): a new connection reads its radio's band table
+        # afresh -- it may be another radio (RC3 item 15).
+        self._band_read_asked = False
+        self._bands_forced = False
+        self.model.band_table = None
+        self.model.eeprom_settings.pop("band_head", None)
+        self.model.eeprom_settings.pop("band_ranges", None)
         self._connected_note = self.rig_note
         self.after(RIG_ANSWER_MS, self._check_rig_answered)
         return True
@@ -1424,6 +1431,12 @@ class UbitxCecDesktop(sCTk):
                 self.after(RIG_ANSWER_MS, self._check_rig_answered)
             elif missing:
                 console.warn("[rig] still missing after restarting -- shown as not known")
+                self._read_band_table()
+            # FIX (2026-12-17): THE RADIO'S BAND TABLE, read once the rig is
+            # answering and not being restarted (RC3 item 15) -- after a
+            # restart this check runs again and reads it then.
+            else:
+                self._read_band_table()
             return
         # FIX (2026-11-06): NOT SILENT WHILE IT IS STILL BOOTING. The rig
         # holds its line low as it starts, and took longer than this check's
@@ -4984,7 +4997,8 @@ class UbitxCecDesktop(sCTk):
         # buttons to a line -- two lines.
         box = self._settings_box(bottom, 0, 1, "Other Settings", 2)
         # FIX (2026-11-06): the two that were greyed placeholders, built.
-        pairs = (("EEPROM settings…", self._rig_eeprom_settings),
+        pairs = (("Bands…", self._bands_dialog),        # FIX (2026-12-17): RC3 item 15
+                 ("EEPROM settings…", self._rig_eeprom_settings),
                  ("Machine settings…", self._machine_settings),
                  ("Backup and restore…", self._eeprom_backup),
                  ("SDR settings…", self._sdr_advanced),
@@ -6633,6 +6647,237 @@ class UbitxCecDesktop(sCTk):
             return                                   # typed over: start again
         self._callsign_entered()
 
+    # -- the radio's band table (RC3 item 15) ---------------------------------
+    # FIX (2026-12-17): THE RADIO'S OWN BANDS. Read at connect (band_table;
+    # uBITX_Link.BAND_READS); the app's bands follow them (model.BANDS). A
+    # radio whose table the firmware cannot use is "not configured": the
+    # Bands dialog opens by itself, at every connect until it is written
+    # (Mark: force a band selection; no "don't show again").
+    def _read_band_table(self):
+        if self.rig_state != "connected" or self.connection is None:
+            return
+        if self.model.band_table is not None or getattr(self, "_band_read_asked", False):
+            return
+        self._band_read_asked = True
+        self.connection.read_settings(uBITX_Link.BAND_READS)
+
+    def _follow_band_table(self):
+        """The band box and band memory follow the radio's bands; the dialog
+        opens by itself on an unconfigured radio."""
+        bands = self.model.BANDS
+        if bands is getattr(self, "_bands_shown", None):
+            return
+        first = getattr(self, "_bands_shown", None) is None
+        self._bands_shown = bands
+        if not first:
+            self._save_band_memory()
+            self._band_mem = None                   # rebuilt from the new bands
+        picker = getattr(self, "band_picker", None)
+        if picker is not None:
+            picker.set_values([b[0] for b in bands])
+            picker.set(self.model.band_name() or self.OFF_BAND)
+        table = self.model.band_table
+        if (table is not None and not table.configured
+                and not getattr(self, "_bands_forced", False)):
+            self._bands_forced = True
+            self.after(300, lambda: self._bands_dialog(forced=True))
+
+    def _bands_dialog(self, forced=False):
+        """
+        The radio's band table: up to ten bands, Region 1/2/3 to fill them,
+        the transmit lock; Write puts it in the radio's EEPROM and reads it
+        back, and a restart is offered -- the radio reads its table as it
+        boots. Laid out as the Settings Editor's Bands tab (Mark): edges in
+        kHz with the dot separating thousands, "21.450".
+        """
+        import band_table as bt
+        old = getattr(self, "_bands_win", None)
+        if old is not None and old.winfo_exists():
+            old.lift()
+            return
+        win = self._bands_win = sCTkToplevel(self)
+        win.title("Bands -- the radio's band table")
+        self._over_app(win, 600, 720)
+        win.transient(self)
+        body = sCTkFrame(win, fg_color="transparent", border_width=0)
+        body.pack(fill="both", expand=True, padx=16, pady=14)
+
+        banner = sCTkLabelSecondary(body, text="", wraplength=560, justify="left")
+        banner.pack(anchor="w", pady=(0, 8))
+
+        sCTkLabelSecondary(body, text="Fill in for your region:").pack(anchor="w")
+        regions = sCTkFrame(body, fg_color="transparent", border_width=0)
+        regions.pack(anchor="w", pady=(4, 10))
+        starts, ends = [], []
+
+        def fill(ranges):
+            for i in range(bt.MAX_BANDS):
+                lo, hi = ranges[i] if i < len(ranges) else ("", "")
+                for entry, v in ((starts[i], lo), (ends[i], hi)):
+                    entry.delete(0, "end")
+                    if v != "":
+                        entry.insert(0, bt.format_khz(v))
+            state["edited"] = True
+
+        for number, (words, ranges) in bt.REGIONS.items():
+            row = sCTkFrame(regions, fg_color="transparent", border_width=0)
+            row.pack(anchor="w", pady=1)
+            sCTkButtonSecondary(row, text=f"Region {number}", width=90,
+                                command=lambda r=ranges: fill(r)).pack(side="left")
+            sCTkLabelTertiary(row, text=f"  {words}").pack(side="left")
+
+        grid = sCTkFrame(body, fg_color="transparent", border_width=0)
+        grid.pack(anchor="w")
+        sCTkLabelTertiary(grid, text="").grid(row=0, column=0)
+        sCTkLabelTertiary(grid, text="Start (kHz)").grid(row=0, column=1, padx=4)
+        sCTkLabelTertiary(grid, text="End (kHz)").grid(row=0, column=2, padx=4)
+        sCTkLabelTertiary(grid, text="").grid(row=0, column=3)
+        names = []
+        for i in range(bt.MAX_BANDS):
+            sCTkLabelTertiary(grid, text=f"Band {i + 1}").grid(row=i + 1, column=0, sticky="w", padx=(0, 6))
+            a = sCTkEntryPrimary(grid, width=90)
+            b = sCTkEntryPrimary(grid, width=90)
+            a.grid(row=i + 1, column=1, padx=4, pady=1)
+            b.grid(row=i + 1, column=2, padx=4, pady=1)
+            n = sCTkLabelTertiary(grid, text="", width=70, anchor="w")
+            n.grid(row=i + 1, column=3, sticky="w", padx=(6, 0))
+            starts.append(a); ends.append(b); names.append(n)
+        sCTkLabelTertiary(body, text="Leave a band's row empty to use fewer than ten; "
+                          "at least five are needed. Type 21.450 or 21450.",
+                          wraplength=560, justify="left").pack(anchor="w", pady=(4, 8))
+
+        lock = tk.BooleanVar(value=True)
+        lock_box = sCTkCheckBox(body, text="Transmit only inside these bands (the radio's TX lock)",
+                                variable=lock)
+        lock_box.pack(anchor="w")
+        sCTkLabelTertiary(body, text="The radio refuses to transmit when its dial is outside "
+                          "every band. Recommended.", wraplength=560,
+                          justify="left").pack(anchor="w", pady=(0, 6))
+
+        status_line = sCTkFrame(body, fg_color="transparent", border_width=0)
+        status_line.pack(anchor="w", pady=(6, 0))
+        status = sCTkLabelTertiary(status_line, text=" ", wraplength=440, justify="left")
+        status.pack(side="left")
+        restart = sCTkButtonSecondary(status_line, text="Restart rig",
+                                      command=lambda: self.connection.restart_rig())
+        state = {"shown": None, "filled": False, "edited": False, "message": ""}
+
+        def entered():
+            """(ranges, problem) from the rows: filled rows only, in order."""
+            ranges = []
+            for i in range(bt.MAX_BANDS):
+                try:
+                    lo = bt.parse_khz(starts[i].get())
+                    hi = bt.parse_khz(ends[i].get())
+                except ValueError as err:
+                    return None, f"Band {i + 1}: {err}"
+                if lo is None and hi is None:
+                    continue
+                if lo is None or hi is None:
+                    return None, f"Band {i + 1}: give both a start and an end."
+                ranges.append((lo, hi))
+            return ranges, bt.check(ranges)
+
+        def paint():
+            m = self.model
+            table = m.band_table
+            live = self.rig_state == "connected" and not m.locked
+            shown = (id(table), live, m.bands_writing, m.settings_state,
+                     tuple(sorted(m.settings_pending)), m.cw_write_failed, state["message"])
+            if shown != state["shown"]:
+                state["shown"] = shown
+                for w in starts + ends + [lock_box]:
+                    w.configure(state="normal" if live else "disabled")
+                if table is not None and not state["filled"]:
+                    state["filled"] = True
+                    if table.configured:
+                        fill(table.ranges)
+                        lock.set(table.tx_lock)
+                    state["edited"] = False
+                if table is None:
+                    words = ("Reading the radio's band table…" if live
+                             else f"Radio not available ({self.rig_note}).")
+                elif not table.configured:
+                    words = ("THE RADIO'S BANDS ARE NOT SET UP: " + table.reason +
+                             ", so it is using the firmware's built-in table (80 m to 3.800, "
+                             "60 m channels, no transmit lock). Choose your region, check the "
+                             "edges, and Write.")
+                else:
+                    words = (f"The radio's band table: {len(table.ranges)} bands, transmit lock "
+                             f"{'on' if table.tx_lock else 'off'}.")
+                banner.configure(text=words)
+                notes = [state["message"]] if state["message"] else []
+                if m.bands_writing:
+                    notes.append("Writing to the radio…")
+                pending = any(k.startswith("band_") for k in m.settings_pending)
+                if pending and not m.bands_writing:
+                    notes.append("Saved in the radio -- it uses the new bands after a restart.")
+                if m.cw_write_failed and str(m.cw_write_failed).startswith("band_"):
+                    notes.append("The radio did not confirm a write -- read back and check.")
+                status.configure(text="  ".join(notes) or " ")
+                if pending and live and not m.bands_writing:
+                    restart.pack(side="left", padx=(10, 0))
+                else:
+                    restart.pack_forget()
+            # the names beside the rows, as typed
+            ranges, _ = entered()
+            labels = bt.to_bands(ranges or []) if ranges else []
+            k = 0
+            for i in range(bt.MAX_BANDS):
+                try:
+                    filled = bool(starts[i].get().strip() or ends[i].get().strip())
+                except tk.TclError:
+                    return
+                text = labels[k][0] if (filled and ranges is not None and k < len(labels)) else ""
+                if filled:
+                    k += 1
+                if names[i].cget("text") != (text or " "):
+                    names[i].configure(text=text or " ")
+
+        def watch():
+            if not win.winfo_exists():
+                return
+            paint()
+            win.after(250, watch)
+
+        def write():
+            m = self.model
+            if self.rig_state != "connected" or m.locked or m.bands_writing:
+                return
+            ranges, problem = entered()
+            if problem:
+                state["message"] = problem
+                return
+            table = m.band_table
+            if (table is not None and table.configured and tuple(ranges) == tuple(table.ranges)
+                    and lock.get() == table.tx_lock):
+                state["message"] = "Nothing changed."
+                return
+            lines = "\n".join(f"{bt.format_khz(lo)} - {bt.format_khz(hi)}   {name}"
+                              for (lo, hi), (name, _, _) in zip(ranges, bt.to_bands(ranges)))
+            if not sCTkMessagebox.askyesno(
+                    "Write the bands to the radio",
+                    f"Write these {len(ranges)} bands to the radio's EEPROM, with the transmit "
+                    f"lock {'ON' if lock.get() else 'off'}?\n\n{lines}\n\n"
+                    "The radio uses them after a restart.",
+                    yes_text="Write", no_text="Cancel", master=win):
+                return
+            try:
+                self.connection.write_band_table(ranges, tx_lock=lock.get())
+            except ValueError as err:
+                state["message"] = f"Not written: {err}"
+                return
+            state["message"] = ""
+            state["filled"] = False         # refilled from what is read back
+
+        footer = sCTkFrame(body, fg_color="transparent", border_width=0)
+        footer.pack(anchor="w", pady=(12, 0))
+        sCTkButtonPrimary(footer, text="Write to radio", width=120, command=write).pack(side="left", padx=(0, 6))
+        sCTkButtonSecondary(footer, text="Close", width=80, command=win.destroy).pack(side="left")
+        if self.rig_state == "connected" and self.model.band_table is None:
+            self._read_band_table()
+        watch()
+
     def _rig_eeprom_settings(self):
         """
         The rig's own settings that live in its EEPROM and have nowhere else
@@ -7105,6 +7350,7 @@ class UbitxCecDesktop(sCTk):
         s = self.model
 
         self._rig_answered_late()
+        self._follow_band_table()       # FIX (2026-12-17): RC3 item 15
 
         # The two frequency panels re-read themselves.
         self.panel_rx.update_view(s)

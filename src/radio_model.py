@@ -210,6 +210,12 @@ class RadioModel:
         # EEPROM for backup (ubitx_link.read_settings). {name: value}; a name
         # absent is not read (yet), None is read but empty.
         self.eeprom_settings = {}
+        # FIX (2026-12-17): THE RADIO'S BAND TABLE (RC3 item 15; band_table).
+        # None until read; then what the radio is USING -- its own table, or
+        # the firmware's built-in one when its own is not usable
+        # (band_table.configured False). self.BANDS follows it.
+        self.band_table = None
+        self.bands_writing = False
         self.settings_state = "unread"      # "unread", "reading" or "read"
         self.settings_failed = []
         # Calibration and BFOs written and acknowledged, in use after a restart.
@@ -540,13 +546,35 @@ class RadioModel:
         """
         return self.role_frequency("rx") + self.cw_tx_offset(self.mode_of(self.rx_vfo))
 
-    @classmethod
-    def band_of(cls, hz):
-        """The amateur band holding hz, or None."""
-        for name, low, high in cls.BANDS:
+    def band_of(self, hz):
+        """The amateur band holding hz, or None.
+
+        FIX (2026-12-17): from THE RADIO'S table once read (self.BANDS, set by
+        band_table_read) -- was the class's own Region 2 list."""
+        for name, low, high in self.BANDS:
             if low <= hz <= high:
                 return name
         return None
+
+    def band_table_read(self):
+        """
+        FIX (2026-12-17): the band table's two EEPROM reads are in (see
+        uBITX_Link.BAND_READS): decoded with the firmware's own fallback rule,
+        and self.BANDS made from it -- the band box, band memory, the
+        out-of-band warning and split's copy all ask self.BANDS.
+        """
+        import band_table
+        head = self.eeprom_settings.get("band_head")
+        ranges = self.eeprom_settings.get("band_ranges")
+        if head is None or ranges is None:
+            return
+        try:
+            table = band_table.decode(head, ranges)
+        except ValueError:
+            return
+        self.band_table = table
+        self.BANDS = band_table.to_bands(table.ranges)
+        self.changed()
 
     # FIX (2026-12-16): how wide an SSB signal is taken to be, for the
     # out-of-band check -- the uBITX's audio passband, roughly 300-2700 Hz,
