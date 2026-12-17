@@ -3907,8 +3907,11 @@ class UbitxCecDesktop(sCTk):
                            self._save_rig_as_set)
         elif choice == "Import CHIRP CSV…":
             self._import_chirp()
-        elif choice == "Export CHIRP CSV…" and current:
-            self._export_chirp(current)
+        elif choice == "Export CHIRP CSV…":
+            if current:
+                self._export_chirp(current)
+            elif self.model.channels_state == "read":
+                self._export_chirp("Radio memories", self._rig_channels())
 
     def _ask_name(self, prompt, initial, action, unchanged=None):
         """
@@ -3997,13 +4000,18 @@ class UbitxCecDesktop(sCTk):
         and an unwritten edit is not in it yet. Empty slots are left out;
         each channel's name records the slot it came from.
         """
+        self._show_set(self.channel_sets.create_set(name, self._rig_channels()))
+
+    def _rig_channels(self):
+        """The rig's filled slots as set channels; the name records the slot.
+        What the RIG holds, not the draft (see _save_rig_as_set)."""
         channels = []
         for i, ch in enumerate(self.model.channels):
             if ch is None or not ch["freq"]:
                 continue
             channels.append({"freq_hz": ch["freq"], "mode": ch["mode"],
                              "label": ch["label"] or "", "name": f"rig slot {i + 1}"})
-        self._show_set(self.channel_sets.create_set(name, channels))
+        return channels
 
     # -- CHIRP CSV ------------------------------------------------------------
     # FIX (2026-12-16): CHANNEL EXPORT AND IMPORT (Mark; RC3). CHIRP's CSV,
@@ -4023,7 +4031,8 @@ class UbitxCecDesktop(sCTk):
         except AttributeError:
             pass
 
-    def _export_chirp(self, set_name):
+    def _export_chirp(self, set_name, channels=None):
+        """A set -- or, given `channels`, the radio's memories -- to a file."""
         from tkinter import filedialog
         import chirp_csv
         chosen = filedialog.asksaveasfilename(
@@ -4036,7 +4045,8 @@ class UbitxCecDesktop(sCTk):
         if not chosen.lower().endswith(".csv"):
             chosen += ".csv"
         self._remember_chirp_folder(chosen)
-        channels = self.channel_sets.channels(set_name)
+        if channels is None:
+            channels = self.channel_sets.channels(set_name)
         try:
             count = chirp_csv.write_file(chosen, channels, folder=set_name)
         except OSError as err:
@@ -4358,7 +4368,9 @@ class UbitxCecDesktop(sCTk):
                     items.append("Save as a set…")
             # FIX (2026-12-16): CHIRP CSV, out and in (RC3; see chirp_csv).
             items.append("Import CHIRP CSV…")
-            if in_set:
+            # FIX (2026-12-18): the radio's memories export too (Mark: "why
+            # is there no export of the eeprom radio channels?"), once read.
+            if in_set or self.model.channels_state == "read":
                 items.append("Export CHIRP CSV…")
             self.set_menu.configure(values=items)
             self.set_menu.set("⋯")

@@ -112,6 +112,12 @@ def _():
         assert app.count(item) >= 2, item
     assert "def _import_chirp" in app and "def _export_chirp" in app
 
+@case("the radio's memories export too, once read")
+def _():
+    app = open("ubitx_cec_desktop.py").read()
+    assert 'if in_set or self.model.channels_state == "read":' in app
+    assert 'self._export_chirp("Radio memories", self._rig_channels())' in app
+
 # SDRoxide's own export (Mark's FT8 memories, 2026-12-16), with its Folder column.
 here = os.path.dirname(os.path.abspath(sys.argv[0]))
 @case("SDRoxide's own export: ten FT8 channels in, 6 m left out")
