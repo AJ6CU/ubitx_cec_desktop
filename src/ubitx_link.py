@@ -137,6 +137,12 @@ READER_MAX_FRAME = 64
 # adapter was wired to its serial lines. Said once; nothing else is done.
 READER_REPEAT_WARNING = 20
 READER_REPEAT_WINDOW = 5.0
+# FIX (2026-12-16): NOT THE REPLIES THE APP ASKED FOR (Mark: opening
+# Channels warned that "sh" came 20 times in 4.8 s). Reading the radio's
+# twenty memory slots asks for each, and each comes back as "sh"; writing
+# them is acknowledged with "vn". Those are answers, not the rig talking on
+# its own, so they are not counted.
+READER_REPEAT_EXEMPT = frozenset({"sh", "vn"})
 
 # A run of zero bytes this long is not data: it is the line from the rig held
 # at 0 V, which a serial port reads as zero after zero. Rig switched off with
@@ -488,7 +494,7 @@ class uBITX_Link:
 
         def _note_repeat(self, code):
             """Says once if the rig keeps sending the same report on its own."""
-            if self._repeat_said:
+            if self._repeat_said or code in READER_REPEAT_EXEMPT:
                 return
             now = timer()
             start, count = self._repeats.get(code, (now, 0))
