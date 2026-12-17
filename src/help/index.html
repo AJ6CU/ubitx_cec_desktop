@@ -759,6 +759,8 @@ bash uBITX-CEC-Desktop-<i>version</i>/install.sh</code></pre></li>
   <div class="ph">Screenshot to come: Brown's CW panel with QRG off.</div>
   <figcaption>The <b>QRG</b> chip in Brown's CW panel, off. Brown's readout shows the dial, 7.044.200, the same as uBITX CEC Desktop. The frequency being copied, the dial plus the 700 Hz pitch, appears beside the chip as 7.0449 MHz.</figcaption>
 </figure>
+<!-- FIX (2026-12-16): RC3 item 6 -- Brown sets the filter on a spot click; traced at the station -->
+<p><b>Clicking a skimmer label resets the filter.</b> When a click on a call in Brown's waterfall tunes to it, Brown also puts its CW filter back to 500 Hz. uBITX CEC Desktop follows and shows 500 Hz. If you had narrowed the filter, press <span class="ui">narrow</span> again. Depending on where you click, Brown either tunes to the station or opens a log entry for it.</p>
 <p><b>On a Raspberry Pi 5.</b> Brown runs well, but you will probably want to set the CW skimmer to <b>Timing</b>, not <b>Neural</b>, in the <b>SKIM</b> chip of the Display box, or turn the skimmers off. Use the Linux command <code>top</code> to check CPU utilization. The Pi5 has 4 cores, so don't be surprised if you see CPU utilization of 250% or more. On Neural, the CW skimmer alone takes aone or two of the Pi's four cores. With that one change, the other settings can stay as they are.</p>
 
 <!-- ---------------------------------------------------------------- -->
