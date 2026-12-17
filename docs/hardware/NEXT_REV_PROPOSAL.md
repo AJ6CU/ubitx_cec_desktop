@@ -32,7 +32,7 @@ Background: `PICO_RADUINO_LAYOUT_REVIEW.md` covers the crosstalk and the clock p
 | **P8** paddle jack, 3-pin JST-XH | digital DIT/DAH |
 | **P9** PWR/SWR, 4-pin JST-XH | forward and reflected from a detector |
 | **P10** AUX UART, 4-pin (optional) | GP8/9 (UART1) for debugging, or a second Nextion later |
-| JP1 solder jumper (optional) | A1 = forward power (default), or SMeter-In from P1-1 |
+| ~~JP1 solder jumper~~ | dropped 2026-12-17: the S-meter is from the SDR only |
 
 | Unchanged | |
 | :--- | :--- |
@@ -90,7 +90,7 @@ Background: `PICO_RADUINO_LAYOUT_REVIEW.md` covers the crosstalk and the clock p
 | 26 / 27 | GP20 / 21 | SDA / SCL | unchanged, to A1 and U4 |
 | 29 | GP22 | PTT | unchanged |
 | 31 | GP26 / A0 | Keyer (ladder) | unchanged: the **front-panel key jack keeps working** |
-| 32 | GP27 / A1 | S-meter | **FWD power** (P9-1); JP1 can select SMeter-In instead |
+| 32 | GP27 / A1 | S-meter | **FWD power** (P9-1) |
 | 34 | GP28 / A2 | FBUTTON | **REF power** (P9-2) |
 | 33 | AGND | open | **to ground** |
 | 35 | ADC_VREF | open | open, or an LM4040 3.0 V for accurate PWR/SWR |
@@ -99,7 +99,7 @@ Background: `PICO_RADUINO_LAYOUT_REVIEW.md` covers the crosstalk and the clock p
 | 40 | VBUS | open | open |
 | (internal) | GP23 | -- | firmware: drive high, so the Pico's regulator runs in PWM mode |
 
-**Analog inputs:** A0 is the legacy keyer, A1 forward power, A2 reflected power. All three are used, the S-meter comes from the SDR, and the front-panel key jack still works. If someone wants the on-board S-meter path instead, JP1 puts SMeter-In on A1, and PWR/SWR is then forward only.
+**Analog inputs (decided 2026-12-17):** A0 is the legacy keyer, A1 forward power, A2 reflected power. All three are used, and the front-panel key jack still works alongside the new paddle jack (the firmware ORs them). **The on-board S-meter isn't supported:** the S-meter comes from the SDR only, and SMeter-In from P1-1 is left unconnected.
 
 ## Connectors
 

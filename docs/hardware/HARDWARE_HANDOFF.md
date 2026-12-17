@@ -56,17 +56,16 @@ This file is the starting point. The details live in four earlier docs beside it
 - Two USB serial ports on the Pico's USB via TinyUSB: one for CAT, one for the app.
 - A Schottky diode from +5 V to VSYS, so the computer's USB can't power the radio.
 - **CW paddles on digital inputs** with their own key jack and connector. Mark's latest wording (2026-12-16): "free up the analog pins on the Pico for SWR and PWR, moving CW to a new input".
-- A PWR/SWR connector, and the S-meter taken from the SDR.
+- **Analog pin map (decided 2026-12-17):** A0 = the front-panel key jack through the legacy resistor ladder (it stays, OR'd with the new digital paddle jack, so both jacks are live with no setting); A1 = forward power; A2 = reflected power.
+- **No on-board S-meter (decided 2026-12-17).** The S-meter comes from the SDR only. JP1 (A1 = SMeter-In) is dropped, and no jumper is needed on A0.
+- A PWR/SWR connector.
 - It must fit the V3/V4/V5 Raduino layout as well as the V6: one schematic core, two board outlines.
 - Through-hole where possible.
 - Board designs live in AJ6CU/32bit-Raduino-Board_Designs (RaduinoClone/RaspberryPiPico; the V11 work is on branch Rev11).
 
 ## Open questions to settle first
 
-1. **Which analog pin carries what.** The two earlier docs disagree.
-   - `NEXT_REV_PROPOSAL.md`: A0 keeps the legacy keyer ladder (the front-panel key jack still works), A1 = forward power, A2 = reflected power, and the S-meter comes only from the SDR.
-   - `PICO_RADUINO_NEXT_REVISION_NOTES.md`: A0 = forward, A1 = S-meter, A2 = reflected, and the ladder is gone.
-   - Mark's 2026-12-16 wording ("moving CW to a new input") fits either way. Decide whether the original key jack stays as a legacy input.
+1. ~~**Which analog pin carries what.**~~ **Decided 2026-12-17:** `NEXT_REV_PROPOSAL.md`'s map: A0 = legacy front-panel ladder (kept), A1 = forward, A2 = reflected; the S-meter comes only from the SDR, and JP1 is dropped. The A0/A1/A2 table in `PICO_RADUINO_NEXT_REVISION_NOTES.md` is superseded.
 2. **The PWR/SWR detector:** a diode bridge (cheap, poor below ~1 W) or an AD8307 per direction (needs power). This decides the divider and the connector's power pin.
 3. **The CW keyer:** firmware keying on digital pins, or a keyer chip (K16-style). With a chip, the app's CW tab no longer controls speed and key type; one option is a footprint left unfitted.
 4. **Whether the hub, sound card and switch** go on the Raduino board itself, or stay separate modules joined by short leads.
