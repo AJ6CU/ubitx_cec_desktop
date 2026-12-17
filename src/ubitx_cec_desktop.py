@@ -98,6 +98,10 @@ from scustomtkinter.sctk_dial import sCTkDialSelector
 # ctk.CTkToplevel, the one widget not from the library. Imported from its
 # module, as sCTkDialSelector is.
 from scustomtkinter.sctk_toplevel import sCTkToplevel
+# FIX (2026-12-16): message boxes in front of a main window kept on top --
+# they opened behind it on the Mac, and the app looked hung (dialogs_on_top).
+from dialogs_on_top import over_top
+sCTkMessagebox = over_top(sCTkMessagebox)
 
 # ---------------------------------------------------------------------------
 # Simulated radio
