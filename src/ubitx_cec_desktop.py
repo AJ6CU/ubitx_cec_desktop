@@ -3901,6 +3901,10 @@ class UbitxCecDesktop(sCTk):
         elif choice == "Save as a set…":
             self._ask_name("Save the rig's memories as", "Radio memories",
                            self._save_rig_as_set)
+        elif choice == "Import CHIRP CSV…":
+            self._import_chirp()
+        elif choice == "Export CHIRP CSV…" and current:
+            self._export_chirp(current)
 
     def _ask_name(self, prompt, initial, action, unchanged=None):
         """
@@ -3996,6 +4000,100 @@ class UbitxCecDesktop(sCTk):
             channels.append({"freq_hz": ch["freq"], "mode": ch["mode"],
                              "label": ch["label"] or "", "name": f"rig slot {i + 1}"})
         self._show_set(self.channel_sets.create_set(name, channels))
+
+    # -- CHIRP CSV ------------------------------------------------------------
+    # FIX (2026-12-16): CHANNEL EXPORT AND IMPORT (Mark; RC3). CHIRP's CSV,
+    # which Brown and SDRoxide read and write for their memories. A set goes
+    # out as one file; a file comes in as a NEW set named after it, so
+    # nothing already here is touched. What maps and what is left out: see
+    # chirp_csv.
+    def _chirp_folder(self):
+        prefs = gv.config.config_data.get(self.PREFERENCES_KEY, {}) if hasattr(gv.config, "config_data") else {}
+        folder = prefs.get("chirp_folder") or ""
+        return folder if os.path.isdir(folder) else os.path.expanduser("~")
+
+    def _remember_chirp_folder(self, path):
+        try:
+            gv.config.config_data.setdefault(self.PREFERENCES_KEY, {})["chirp_folder"] = os.path.dirname(path)
+            gv.config.saveConfig()
+        except AttributeError:
+            pass
+
+    def _export_chirp(self, set_name):
+        from tkinter import filedialog
+        import chirp_csv
+        chosen = filedialog.asksaveasfilename(
+            parent=self, title=f"Export '{set_name}' as CHIRP CSV",
+            defaultextension=".csv", initialdir=self._chirp_folder(),
+            initialfile=f"{set_name}.csv",
+            filetypes=[("CHIRP CSV", "*.csv"), ("All files", "*.*")])
+        if not chosen:
+            return
+        if not chosen.lower().endswith(".csv"):
+            chosen += ".csv"
+        self._remember_chirp_folder(chosen)
+        channels = self.channel_sets.channels(set_name)
+        try:
+            count = chirp_csv.write_file(chosen, channels, folder=set_name)
+        except OSError as err:
+            sCTkMessagebox.showerror("Export CHIRP CSV", f"Could not write the file: {err}", master=self)
+            return
+        widths = sum(1 for ch in channels if ch.get("bandwidth"))
+        note = (" Filter widths aren't part of CHIRP's format, so they were left out."
+                if widths else "")
+        sCTkMessagebox.showinfo(
+            "Export CHIRP CSV",
+            f"{count} {'channel' if count == 1 else 'channels'} written to "
+            f"{os.path.basename(chosen)}.{note}", master=self)
+
+    def _import_chirp(self):
+        from tkinter import filedialog
+        import chirp_csv
+        from channel_sets import LABEL_MAX
+        chosen = filedialog.askopenfilename(
+            parent=self, title="Import a CHIRP CSV as a new set",
+            initialdir=self._chirp_folder(),
+            filetypes=[("CHIRP CSV", "*.csv"), ("All files", "*.*")])
+        if not chosen:
+            return
+        self._remember_chirp_folder(chosen)
+        try:
+            channels, skipped = chirp_csv.read_file(chosen)
+        except (OSError, ValueError, UnicodeError) as err:
+            sCTkMessagebox.showerror("Import CHIRP CSV", f"Could not read {os.path.basename(chosen)}: {err}",
+                                     master=self)
+            return
+        left_out = sum(skipped.values())
+        if not channels:
+            why = f" ({chirp_csv.skipped_words(skipped)})" if skipped else ""
+            sCTkMessagebox.showwarning(
+                "Import CHIRP CSV",
+                f"Nothing in {os.path.basename(chosen)} the uBITX can use: "
+                f"{left_out} {'row' if left_out == 1 else 'rows'} left out{why}. "
+                "No set was made.", master=self)
+            return
+        # One new set per SDRoxide/Brown folder; a file without folders is
+        # one set named after the file.
+        made = []
+        for folder, group in chirp_csv.groups(channels):
+            base = folder or chirp_csv.set_name_for(chosen)
+            name, n = base, 2
+            while self.channel_sets.check_new_name(name, reserved=(RADIO_SET,)):
+                name, n = f"{base} ({n})", n + 1
+            made.append(self.channel_sets.create_set(name, group))
+        self._show_set(made[0])
+        count = f"{len(channels)} {'channel' if len(channels) == 1 else 'channels'}"
+        if len(made) == 1:
+            message = f"{count} imported as the set '{made[0]}'."
+        else:
+            message = (f"{count} imported as {len(made)} sets, one per folder: "
+                       + ", ".join(f"'{m}'" for m in made) + ".")
+        if left_out:
+            message += (f" Left out, as the uBITX can't use them: "
+                        f"{chirp_csv.skipped_words(skipped)}.")
+        if any(len(ch["label"]) > LABEL_MAX for ch in channels):
+            message += f" Names longer than {LABEL_MAX} characters were shortened."
+        sCTkMessagebox.showinfo("Import CHIRP CSV", message, master=self)
 
     # -- copying a channel ---------------------------------------------------
     def _source_channel(self, index):
@@ -4254,6 +4352,10 @@ class UbitxCecDesktop(sCTk):
                 items = ["New set…"]
                 if self.model.channels_state == "read":
                     items.append("Save as a set…")
+            # FIX (2026-12-16): CHIRP CSV, out and in (RC3; see chirp_csv).
+            items.append("Import CHIRP CSV…")
+            if in_set:
+                items.append("Export CHIRP CSV…")
             self.set_menu.configure(values=items)
             self.set_menu.set("⋯")
             self._menu_kind_shown = menu_kind

@@ -1214,7 +1214,7 @@ then restart the computer.</li>
 <!-- FIX (2026-12-16): Mark, at the station -- AM on shortwave kept going back to CW -->
 <div class="note" id="sdr-sw"><b>Listening outside the ham bands, or in AM or FM.</b> While connected, uBITX CEC Desktop keeps the SDR program and the uBITX together, in the uBITX's modes: LSB, USB and CW. AM, FM and the other SDR modes aren't uBITX modes, so if you pick AM in the SDR program to listen to a shortwave broadcast, uBITX CEC Desktop puts it back to the uBITX's mode. For shortwave broadcasts, or VHF and UHF, which the uBITX can't receive anyway, use the SDR program on its own: close uBITX CEC Desktop, or don't connect it to the SDR.</div>
 <!-- FIX (2026-11-21): the SDR's memories are separate (Mark) -->
-<div class="note" id="sdr-memories"><b>The SDR program's memories are separate.</b> The memories, bookmarks or frequency lists you keep in the SDR program (SDRoxide's and Brown's memories, Gqrx's bookmarks, SDR++'s frequency manager) aren't connected to uBITX CEC Desktop's <a href="#channels">Channels</a>, not yet. Clicking one tunes the SDR, and uBITX CEC Desktop follows as it does for any tuning, but they don't appear in Channels, and Channels don't appear there.</div>
+<div class="note" id="sdr-memories"><b>The SDR program's memories are separate.</b> The memories, bookmarks or frequency lists you keep in the SDR program (SDRoxide's and Brown's memories, Gqrx's bookmarks, SDR++'s frequency manager) aren't connected to uBITX CEC Desktop's <a href="#channels">Channels</a>. Clicking one tunes the SDR, and uBITX CEC Desktop follows as it does for any tuning, but they don't appear in Channels, and Channels don't appear there. To copy them across, export from one and import into the other as a CHIRP CSV file: see <a href="#chirp">Sharing channels</a>.</div>
 
 <!-- ============================================================== -->
 <h2 id="operate">2. Operate</h2>
@@ -1328,7 +1328,15 @@ then restart the computer.</li>
 <ul>
   <li><span class="ui">Tune to</span> puts the radio on the chosen channel; the SDR follows.</li>
   <li><span class="ui">Add VFO</span> adds where you are now; <span class="ui">Store VFO here</span> overwrites the chosen channel with it; <span class="ui">Clear</span> empties it; <span class="ui">Copy to…</span> copies channels to another set.</li>
-  <li>The <span class="ui">⋯</span> menu: <span class="ui">New set…</span>, <span class="ui">Duplicate…</span>, <span class="ui">Rename…</span>, <span class="ui">Delete set…</span>, and, for the radio's memories, <span class="ui">Save as a set…</span>.</li>
+  <li>The <span class="ui">⋯</span> menu: <span class="ui">New set…</span>, <span class="ui">Duplicate…</span>, <span class="ui">Rename…</span>, <span class="ui">Delete set…</span>, and, for the radio's memories, <span class="ui">Save as a set…</span>. Also <span class="ui">Import CHIRP CSV…</span> and <span class="ui">Export CHIRP CSV…</span>, below.</li>
+</ul>
+
+<!-- FIX (2026-12-16): channel export and import (RC3) -->
+<p id="chirp"><b>Sharing channels: CHIRP CSV.</b> CHIRP's CSV file is the format SDRoxide and Brown use to import and export their memory channels, and the one repeater directories offer. From the <span class="ui">⋯</span> menu:</p>
+<ul>
+  <li><span class="ui">Export CHIRP CSV…</span> writes the set on show to one file: each channel's frequency, mode, label (CHIRP's <i>Name</i>) and notes (its <i>Comment</i>). CHIRP has no column for the filter width, so that is left out.</li>
+  <li><span class="ui">Import CHIRP CSV…</span> reads a file into a <b>new set</b>, named after the file, so nothing you already have is changed. SDRoxide and Brown keep their memories in folders: a file with folders comes in as one new set per folder, named after it, and an exported set goes out in a folder with the set's name. Rows the uBITX can't use are left out, and a message says how many and why: FM, AM and other modes it doesn't have, repeater channels (with an offset), and anything above 30 MHz. Imported channels use the mode's usual filter width. Labels longer than 12 characters are shortened.</li>
+  <li><b>CW.</b> CHIRP calls one side <i>CW</i> and the other <i>CWR</i>. uBITX CEC Desktop writes CWU as CW and CWL as CWR, and reads them back the same way. A plain CW from another program, such as Brown, comes in as CWL below 10 MHz and CWU from 10 MHz up.</li>
 </ul>
 
 <h3>Scanning</h3>

@@ -1,0 +1,12 @@
+Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPolarity,RxDtcsCode,CrossMode,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL,DVCODE,Folder
+1,FT8 160m,1.840000,,0.000000,,,,,,023,Tone->Tone,USB,5.00,,,,,,,,
+2,FT8 80m,3.573000,,0.000000,,,,,,023,Tone->Tone,USB,5.00,,,,,,,,
+3,FT8 60m,5.357000,,0.000000,,,,,,023,Tone->Tone,USB,5.00,,,,,,,,
+4,FT8 40m,7.074000,,0.000000,,,,,,023,Tone->Tone,USB,5.00,,,,,,,,
+5,FT8 30m,10.136000,,0.000000,,,,,,023,Tone->Tone,USB,5.00,,,,,,,,
+6,FT8 20m,14.074000,,0.000000,,,,,,023,Tone->Tone,USB,5.00,,,,,,,,
+7,FT8 17m,18.100000,,0.000000,,,,,,023,Tone->Tone,USB,5.00,,,,,,,,
+8,FT8 15m,21.074000,,0.000000,,,,,,023,Tone->Tone,USB,5.00,,,,,,,,
+9,FT8 12m,24.915000,,0.000000,,,,,,023,Tone->Tone,USB,5.00,,,,,,,,
+10,FT8 10m,28.074000,,0.000000,,,,,,023,Tone->Tone,USB,5.00,,,,,,,,
+11,FT8 6m,50.313000,,0.000000,,,,,,023,Tone->Tone,USB,5.00,,,,,,,,
