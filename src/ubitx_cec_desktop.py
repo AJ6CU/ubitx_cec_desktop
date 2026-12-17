@@ -2501,7 +2501,7 @@ class UbitxCecDesktop(sCTk):
         self.decode_label.configure(text=self._decode_tail(text) or " ")
 
     def _show_decode_strip(self):
-        """The decoded-CW strip: its text while DEC is on, "off" otherwise.
+        """The decoded-CW strip: "CW Decoding: On" and its text, or "Off".
 
         FIX (2026-12-16): the strip itself stays on screen (Mark: the window
         grew when DEC came on); only what is in it changes."""
@@ -2512,14 +2512,9 @@ class UbitxCecDesktop(sCTk):
         if on == self._decode_shown:
             return
         self._decode_shown = on
-        if on:
-            self._decode_text = ""
-            self.decode_label.configure(text=" ")
-            self.decode_off.pack_forget()
-            self.decode_label.pack(side="left", fill="x", expand=True, padx=(0, 8), pady=3)
-        else:
-            self.decode_label.pack_forget()
-            self.decode_off.pack(side="left", fill="x", expand=True, padx=(0, 8), pady=3)
+        self._decode_text = ""
+        self.decode_label.configure(text=" ")
+        self.decode_tag.configure(text="CW Decoding: On" if on else "CW Decoding: Off")
 
     def _update_s_meter(self):
         """
@@ -2938,19 +2933,17 @@ class UbitxCecDesktop(sCTk):
         # SDR_Link._set_decoding.
         # FIX (2026-11-11): 2 / 8, not 1 / 6 -- see the settings table.
         self.decode_strip = sCTkFrame(page, border_width=2, corner_radius=8)
-        sCTkLabelTertiary(self.decode_strip, text="DEC").pack(side="left", padx=(8, 6), pady=3)
+        # FIX (2026-12-16): the tag says the state (Mark): "CW Decoding: Off"
+        # or "CW Decoding: On", and nothing more.
+        self.decode_tag = sCTkLabelTertiary(self.decode_strip, text="CW Decoding: Off")
+        self.decode_tag.pack(side="left", padx=(8, 6), pady=3)
         self.decode_label = sCTkLabelPrimary(self.decode_strip, text=" ",
                                              anchor="w")
         self.decode_label.pack(side="left", fill="x", expand=True, padx=(0, 8), pady=3)
         # FIX (2026-12-16): THE LINE IS ALWAYS THERE (Mark: turning DEC on
-        # made Operate taller; keep it fixed). Shown from the start, and
-        # with DEC off it says so, dimmed, in place of the text -- so the
-        # window is the same height either way and nothing moves.
-        self.decode_off = sCTkLabelTertiary(self.decode_strip,
-                                            text="off  ·  turn DEC on, in CW, to decode here",
-                                            anchor="w")
-        self.decode_label.pack_forget()
-        self.decode_off.pack(side="left", fill="x", expand=True, padx=(0, 8), pady=3)
+        # made Operate taller; keep it fixed). Shown from the start; with
+        # DEC off the tag reads "CW Decoding: Off" and the text is empty,
+        # so the window is the same height either way and nothing moves.
         self.decode_strip.grid(row=3, column=0, sticky="ew", padx=6, pady=(4, 2))
         # A wider or narrower window holds more or less of the line.
         self.decode_strip.bind("<Configure>", self._draw_decoded, add="+")
