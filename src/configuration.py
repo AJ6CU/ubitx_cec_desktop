@@ -385,6 +385,27 @@ class ConfigurationManager:
         self.saveConfig()
         self._notify_observers("SDR Port", port_val)
 
+    def get_Rigctl_Server_Switch(self) -> bool:
+        """
+        FIX (2026-12-18): the rigctld server for WSJT-X and the other
+        digital-mode programs (rigctl_server) -- on or off.
+        """
+        return str(self.getValueOrDefault("Rigctl Server Switch")).lower() == "true"
+
+    def set_Rigctl_Server_Switch(self, on: bool):
+        self.config_data["Rigctl Server Switch"] = "True" if on else "False"
+        self.saveConfig()
+        self._notify_observers("Rigctl Server Switch", on)
+
+    def get_Rigctl_Server_Port(self) -> int:
+        """FIX (2026-12-18): the rigctld server's port -- 4533 unless changed."""
+        return int(self.getValueOrDefault("Rigctl Server Port"))
+
+    def set_Rigctl_Server_Port(self, port: int):
+        self.config_data["Rigctl Server Port"] = int(port)
+        self.saveConfig()
+        self._notify_observers("Rigctl Server Port", port)
+
     def get_last_active_frequency(self) -> int:
         """Fetches the previous successful runtime operational base tracking frequency."""
         return int(self.getValueOrDefault("Last Active Frequency"))

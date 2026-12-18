@@ -49,6 +49,10 @@ default_config_data = {
     "SDR Software": "none",
     "SDR Host": "127.0.0.1",
     "SDR Port": 4532,
+    # FIX (2026-12-18): the rigctld server for digital-mode programs. 4533,
+    # not Hamlib's 4532: that is where Brown's own rigctld usually listens.
+    "Rigctl Server Switch": "False",
+    "Rigctl Server Port": 4533,
     # 1 to start the SDR program if it is not already running. An SDR that
     # was already running is left running when this application closes; one
     # this application started is closed with it.

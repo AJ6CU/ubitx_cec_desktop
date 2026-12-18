@@ -245,6 +245,7 @@ class uBITX_Link:
             "TS_CMD_WPM": 18,  # Set WPM
             "TS_CMD_KEYTYPE": 19,  # Set KeyType
             "TS_CMD_SWTRIG": 21,  # SW Action Trigger for WSPR and more
+            "TS_CMD_PTT": 22,  # FIX (2026-12-18): KD8CEC 1.21's PTT for digital modes -- see set_digital_ptt
             "TS_CMD_READMEM": 31,  # Read EEProm
             "TS_CMD_WRITEMEM": 32,  # Write EEProm
             "TS_CMD_LOOPBACK0": 74,  # Loopback1 (Response to Loopback Channgel)
@@ -3211,6 +3212,17 @@ class uBITX_Link:
 
     def toggle_vfo(self):
         command = [self.toRadioCommandDict["TS_CMD_VFO"], 0, 0, 0, 0]
+        self.sendCommandToMCU(bytes(command))
+
+    def set_digital_ptt(self, on):
+        """
+        FIX (2026-12-18): KEYS THE RADIO FOR A DIGITAL MODE, by KD8CEC 1.21's
+        Nextion-protocol command 22: 1 transmit, 0 receive. The firmware goes
+        back to receive by itself if "22 1" is not repeated within 5 s, so a
+        caller holding PTT repeats it -- rigctl_server does, every 2 s.
+        Firmware older than 1.21 ignores the command.
+        """
+        command = [self.toRadioCommandDict["TS_CMD_PTT"], 1 if on else 0, 0, 0, 0]
         self.sendCommandToMCU(bytes(command))
 
     def Toggle_Lock(self):

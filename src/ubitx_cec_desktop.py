@@ -71,6 +71,7 @@ from radio_model import RadioModel, LABEL_SLOTS, CHANNEL_SLOTS, s_reading
 from band_memory import BandMemory     # FIX (2026-12-16): RC3 item 8
 from sdr_link import SDR_Link
 from scanner import Scanner
+from rigctl_server import DigitalModes     # FIX (2026-12-18)
 import sdr_programs
 import sdr_controls
 from app_paths import config_path, shown as shown_path
@@ -1199,6 +1200,12 @@ class UbitxCecDesktop(sCTk):
         self.scanner.on_stop = self._scan_stopped
         self.scanner.on_hold = self._scan_held         # FIX (2026-11-06)
 
+        # FIX (2026-12-18): THE RIGCTLD SERVER for WSJT-X and the other
+        # digital-mode programs -- see rigctl_server.py. Started once the
+        # window is up (_start_digital), if Setup has it on.
+        self.digital = DigitalModes(self)
+        self.digital.on_status = self._show_digital_status
+
         #   initialize radio connection
         #
         # The model holds starting values -- a frequency, the firmware
@@ -1287,6 +1294,7 @@ class UbitxCecDesktop(sCTk):
         # Idle rather than immediate: the window should be up before a
         # connection attempt that can take a moment when the SDR is not there.
         self.after_idle(self._start_sdr)
+        self.after_idle(self._start_digital)       # FIX (2026-12-18)
 
         # FIX (2026-11-13): the window to the size its content needs, once that
         # content is built. See _fit_to_content.
@@ -1951,6 +1959,10 @@ class UbitxCecDesktop(sCTk):
 
         self._save_geometry()
         self._save_band_memory()    # FIX (2026-12-16): RC3 item 8
+        # FIX (2026-12-18): before the rig's port closes, so a transmission a
+        # digital-mode program started is ended with "22 0" rather than left
+        # to the radio's 5 s watchdog.
+        self.digital.stop()
         self._close_rig()
         # An SDR that was already running is the operator's and is left
         # alone; one this application started is closed with it. One call,
@@ -4932,6 +4944,8 @@ class UbitxCecDesktop(sCTk):
         bottom.pack(fill="both", expand=True)
         bottom.grid_columnconfigure((0, 1), weight=1, uniform="setup_bottom")
         self._build_logbook_settings(self._settings_box(bottom, 0, 0, "Logbook", 2))
+        # FIX (2026-12-18): the rigctld server, under the logbook.
+        self._build_digital_settings(self._settings_box(bottom, 1, 0, "Digital modes", 2))
 
         for index, (title, rows) in enumerate(groups):
             row, column = (0, 0) if index == 0 else (1, 0)
@@ -5211,6 +5225,64 @@ class UbitxCecDesktop(sCTk):
         sCTkLabelTertiary(line, text="minutes").pack(side="left", padx=6)
         line.pack_configure(pady=(1, 8))
         self._show_logbook_file()
+
+    # -- the rigctld server for digital modes (FIX 2026-12-18) -----------------
+    def _build_digital_settings(self, box):
+        """
+        The rigctld server that WSJT-X, JS8Call and fldigi connect to, as
+        "Hamlib NET rigctl" at localhost and this port. See rigctl_server.py.
+        Its state is shown in the group's title.
+        """
+        self.digital_box = box
+        line = self._settings_line(box, "Server", 58)
+        self.digital_switch = sCTkSwitch(line, text="", command=self._save_digital_switch)
+        self.digital_switch.pack(side="left")
+        if gv.config.get_Rigctl_Server_Switch():
+            self.digital_switch.select()
+        sCTkLabelTertiary(line, text="Port", width=40, anchor="w").pack(side="left", padx=(24, 0))
+        self.digital_port = sCTkEntryPrimary(line, width=70, height=SETTINGS_CONTROL_HEIGHT)
+        self.digital_port.pack(side="left")
+        self.digital_port.insert(0, str(gv.config.get_Rigctl_Server_Port()))
+        self.digital_port.bind("<Return>", lambda e: self._save_digital_port())
+        self.digital_port.bind("<FocusOut>", lambda e: self._save_digital_port())
+
+        line = self._settings_line(box, "", 58)
+        sCTkLabelTertiary(
+            line, text="In WSJT-X: Rig \"Hamlib NET rigctl\", server localhost:port, PTT CAT",
+            anchor="w").pack(side="left")
+        line.pack_configure(pady=(1, 8))
+        self._show_digital_status()
+
+    def _start_digital(self):
+        """Starts the server if Setup has it on; stops it if not."""
+        if gv.config.get_Rigctl_Server_Switch():
+            self.digital.start(gv.config.get_Rigctl_Server_Port())
+        else:
+            self.digital.stop()
+
+    def _save_digital_switch(self):
+        gv.config.set_Rigctl_Server_Switch(bool(self.digital_switch.get()))
+        self._start_digital()
+
+    def _save_digital_port(self):
+        text = self.digital_port.get().strip()
+        try:
+            port = int(text)
+            if not 1024 <= port <= 65535:
+                raise ValueError
+        except ValueError:
+            self.digital_port.delete(0, "end")
+            self.digital_port.insert(0, str(gv.config.get_Rigctl_Server_Port()))
+            return
+        if port != gv.config.get_Rigctl_Server_Port():
+            gv.config.set_Rigctl_Server_Port(port)
+            if gv.config.get_Rigctl_Server_Switch():
+                self._start_digital()
+
+    def _show_digital_status(self):
+        box = getattr(self, "digital_box", None)
+        if box is not None:
+            self._group_note(box, self.digital.status_text())
 
     def _logbook_path(self):
         """The logbook as the settings describe it: folder, name, format."""
