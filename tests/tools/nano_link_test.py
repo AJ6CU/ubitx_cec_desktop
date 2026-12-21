@@ -3,7 +3,8 @@
 nano_link_test.py -- run with nano_link_test.ino on the Nano.
 
     python3 nano_link_test.py NANO_USB_PORT CP2102_PORT
-    python3 nano_link_test.py NANO_USB_PORT          (clock only, no wiring)
+    python3 nano_link_test.py NANO_USB_PORT [SECONDS]   (clock only, no wiring;
+                                                     default 300 s)
 
 NANO_USB_PORT: the Nano's own USB port (for its clock report).
 CP2102_PORT:   the USB-to-TTL adapter wired to D8/D9.
@@ -35,12 +36,27 @@ def clock_reader(port, samples, stop):
 
 
 def report_clock(samples):
-    if len(samples) >= 10:
-        (h0, n0), (h1, n1) = samples[1], samples[-1]
-        host_ms = (h1 - h0) * 1000
-        err = ((n1 - n0) - host_ms) / host_ms * 100
-        print(f"clock: {err:+.2f} % over {host_ms / 1000:.0f} s"
-              f"  (near 0.00 % is a crystal: good; beyond about 0.1 % is a resonator: reject)")
+    """
+    The Nano's clock against the Mac's: the slope of a straight line through
+    every report (its millis against the Mac's time when it arrived), not just
+    the first and last -- USB delivers the reports late by up to ~16 ms, at
+    random, and one late end point skewed the old figure. The uncertainty
+    printed is the fit's own (two standard errors).
+    """
+    pts = samples[1:]                       # the first may straddle the restart
+    if len(pts) >= 10:
+        xs = [h * 1000.0 for h, _ in pts]   # Mac, ms
+        ys = [float(n) for _, n in pts]     # Nano, ms
+        n = len(pts)
+        mx, my = sum(xs) / n, sum(ys) / n
+        sxx = sum((x - mx) ** 2 for x in xs)
+        slope = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sxx
+        resid = [y - my - slope * (x - mx) for x, y in zip(xs, ys)]
+        se = (sum(r * r for r in resid) / (n - 2) / sxx) ** 0.5
+        err, unc = (slope - 1) * 100, 2 * se * 100
+        span = (xs[-1] - xs[0]) / 1000
+        print(f"clock: {err:+.3f} % +/- {unc:.3f} % over {span:.0f} s"
+              f"  (for comparison: a Nano that works in the radio read +0.06 %, one that failed -0.36 %)")
     else:
         print("clock: no reports from the Nano's USB port -- is that the right port?")
 
@@ -50,7 +66,13 @@ def main():
         print(__doc__)
         sys.exit(1)
     nano_port = sys.argv[1]
-    ttl_port = sys.argv[2] if len(sys.argv) == 3 else None
+    ttl_port = None
+    clock_s = 300
+    if len(sys.argv) == 3:
+        if sys.argv[2].isdigit():
+            clock_s = int(sys.argv[2])
+        else:
+            ttl_port = sys.argv[2]
 
     samples, stop = [], threading.Event()
     t = threading.Thread(target=clock_reader, args=(nano_port, samples, stop), daemon=True)
@@ -59,8 +81,8 @@ def main():
     time.sleep(3)
 
     if ttl_port is None:
-        print("clock only: measuring for 30 s ...")
-        time.sleep(30)
+        print(f"clock only: measuring for {clock_s} s ...")
+        time.sleep(clock_s)
         stop.set()
         report_clock(samples)
         return
