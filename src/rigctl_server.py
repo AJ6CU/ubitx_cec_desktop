@@ -417,6 +417,11 @@ class DigitalModes:
         if not self._connected():
             return RIG_EIO
         m = self.app.model
+        # FIX (2026-12-20): TO THE RADIO'S 10 Hz STEP. Asked for 14 073 855
+        # the radio holds 14 073 850, and the link then waited for a report of
+        # the exact figure that could never come ("no report ... giving up").
+        hz = int(round(hz / 10.0)) * 10
+        console.debug("rig", f"[rigctl] program asks for {hz} Hz")
         if int(m.frequency(m.rx_vfo)) != hz:
             self.app.connection.tune_to(hz)
         return RIG_OK
@@ -430,6 +435,7 @@ class DigitalModes:
     def set_mode(self, mode):
         if not self._connected():
             return RIG_EIO
+        console.debug("rig", f"[rigctl] program asks for {mode}")
         m = self.app.model
         if m.mode_of(m.rx_vfo) != mode:
             self.app.connection.set_mode_everywhere(mode)

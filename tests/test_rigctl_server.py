@@ -129,6 +129,14 @@ def _():
     app, _, p = protocol()
     p.handle("F 14074000"); assert not app.connection.sent, app.connection.sent
 
+@case("F is rounded to the radio's 10 Hz step before it is sent")
+def _():
+    app, _, p = protocol()
+    assert p.handle("F 14073855") == "RPRT 0\n"
+    assert app.connection.sent[-1] == ("tune", 14073860), app.connection.sent
+    app, _, p = protocol()
+    p.handle("F 14074004"); assert not app.connection.sent, app.connection.sent   # rounds to where it is
+
 @case("F outside the radio's range is refused")
 def _():
     _, _, p = protocol()
