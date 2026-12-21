@@ -137,6 +137,17 @@ def _():
     app, _, p = protocol()
     p.handle("F 14074004"); assert not app.connection.sent, app.connection.sent   # rounds to where it is
 
+@case("a second F before the first is confirmed is not lost (WSJT-X 14074060 then 14074000)")
+def _():
+    app, _, p = protocol()
+    link = app.connection
+    link._freq_intent, link._freq_sent = None, None
+    def tune_unconfirmed(hz, mode=None):        # the radio has not reported yet
+        link.sent.append(("tune", hz)); link._freq_sent = hz
+    link.tune_to = tune_unconfirmed
+    p.handle("F 14074060"); p.handle("F 14074000")
+    assert link.sent == [("tune", 14074060), ("tune", 14074000)], link.sent
+
 @case("F outside the radio's range is refused")
 def _():
     _, _, p = protocol()

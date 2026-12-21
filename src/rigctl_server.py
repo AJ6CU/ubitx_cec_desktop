@@ -422,8 +422,19 @@ class DigitalModes:
         # the exact figure that could never come ("no report ... giving up").
         hz = int(round(hz / 10.0)) * 10
         console.debug("rig", f"[rigctl] program asks for {hz} Hz")
-        if int(m.frequency(m.rx_vfo)) != hz:
-            self.app.connection.tune_to(hz)
+        # FIX (2026-12-20): AGAINST WHERE THE RADIO IS GOING, not where it was
+        # last reported. Two requests close together (WSJT-X: 14 074 060, then
+        # 14 074 000) found the model still on 14 074 000 -- the first write
+        # unconfirmed -- so the second was taken as "already there" and
+        # dropped. A write in flight or queued in the link is the target.
+        link = self.app.connection
+        target = getattr(link, "_freq_intent", None)
+        if target is None:
+            target = getattr(link, "_freq_sent", None)
+        if target is None:
+            target = int(m.frequency(m.rx_vfo))
+        if int(target) != hz:
+            link.tune_to(hz)
         return RIG_OK
 
     def get_mode(self):
