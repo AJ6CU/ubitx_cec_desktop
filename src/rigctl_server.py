@@ -443,10 +443,23 @@ class DigitalModes:
             self._release_ptt()
             return RIG_OK
         if not self._connected():
+            console.warn(f"[rigctl] PTT refused: the radio is not connected "
+                         f"(rig state: {getattr(self.app, 'rig_state', '?')})")
             return RIG_EIO
         m = self.app.model
-        if getattr(m, "tx_inhibit", False) or m.tx_locked_out():
+        # FIX (2026-12-20): SAY WHY. The program only sees "Command rejected
+        # by the rig" (RPRT -9); the operator needs to know which refusal.
+        if getattr(m, "tx_inhibit", False):
+            console.warn("[rigctl] PTT refused: TX off is on (the radio's "
+                         "transmit stop) -- turn it off on the TX panel")
             return RIG_ERJCTED
+        if m.tx_locked_out():
+            table = m.band_table
+            ranges = ", ".join(f"{lo}-{hi}" for lo, hi in table.ranges) if table else "none"
+            console.warn(f"[rigctl] PTT refused: {m.tx_dial_hz()} Hz is outside the "
+                         f"radio's band lock (bands in kHz: {ranges})")
+            return RIG_ERJCTED
+        console.debug("rig", f"[rigctl] PTT on at {m.tx_dial_hz()} Hz")
         self._ptt_owner = client
         if not self._ptt_on:
             self._ptt_on = True
@@ -464,6 +477,7 @@ class DigitalModes:
         """Ends a transmission this server started. With a client: only if it was that one's."""
         if not self._ptt_on:
             return
+        console.debug("rig", "[rigctl] PTT off" + (f" (program {client} gone)" if client else ""))
         if client is not None and client != self._ptt_owner:
             return
         self._ptt_on = False

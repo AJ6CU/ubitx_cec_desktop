@@ -34,11 +34,13 @@ class FakeModel:
         self.transmitting = False
         self.tx_inhibit = False
         self.locked_out = False
+        self.band_table = None
     @property
     def rx_vfo(self): return self.active
     def frequency(self, which): return self.vfo_a if which == "a" else self.vfo_b
     def mode_of(self, which): return self.mode_a if which == "a" else self.mode_b
     def tx_locked_out(self): return self.locked_out
+    def tx_dial_hz(self): return self.frequency(self.active)
 
 
 class FakeLink:
@@ -170,6 +172,22 @@ def _():
     app, _, p = protocol(); app.model.locked_out = True
     assert p.handle("T 1") == "RPRT -9\n"
     assert not app.connection.sent
+
+@case("a refused PTT says why on the console (TX off, band lock, no radio)")
+def _():
+    import console
+    said = []
+    real = console.warn
+    console.warn = lambda *a, **k: said.append(" ".join(map(str, a)))
+    try:
+        app, _, p = protocol(); app.model.tx_inhibit = True; p.handle("T 1")
+        app, _, p = protocol(); app.model.locked_out = True; p.handle("T 1")
+        app, _, p = protocol(); app.rig_state = "silent"; p.handle("T 1")
+    finally:
+        console.warn = real
+    assert len(said) == 3, said
+    assert "TX off" in said[0] and "band lock" in said[1] and "14074000" in said[1] \
+        and "not connected" in said[2], said
 
 @case("a program that disconnects while holding PTT has it released; another's is left")
 def _():
