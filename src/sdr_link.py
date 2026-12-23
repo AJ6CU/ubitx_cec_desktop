@@ -405,6 +405,8 @@ class SDR_Link:
         # from "thought there was nothing to close".
         console.debug("sdr", f"[sdr] closing: started by us = {self.started_here}, "
               f"connected = {self.connected}")
+        # FIX (2026-12-23): closing mid-transmission leaves the SDR as found.
+        self._restore_tx_gain()
         if self.started_here:
             self.close_program()
             return
@@ -645,6 +647,7 @@ class SDR_Link:
     def _lost(self):
         """The controller found the connection gone -- SDR++ closed, say."""
         self._decoding, self._decode_saved = False, None
+        self._tx_saved_gain = None          # FIX (2026-12-23): nothing left to restore it on
         console.warn(f"[sdr] lost the connection to {self.profile.name}")
         self._report(False)
 
@@ -669,6 +672,10 @@ class SDR_Link:
         """
         if not self.connected:
             return
+
+        # FIX (2026-12-23): the SDR's gain down while the rig transmits -- see
+        # _quiet_on_transmit.
+        self._quiet_on_transmit()
 
         # FIX (2026-11-08): note a change of the receive VFO, from wherever --
         # see VFO_RIT_QUIET_SECONDS.
@@ -1780,6 +1787,55 @@ class SDR_Link:
         self._rf_gain_timer = None
         if self.has_rf_gain and getattr(self, "_pending_rf_gain", None) is not None:
             self.controller.set_rf_gain(self._pending_rf_gain)
+
+    # -- the SDR quiet while the rig transmits (FIX 2026-12-23) ----------------
+    #
+    # The SDR shares the antenna through a T/R switch, and what leaks past it
+    # while the rig transmits overloads the SDR's converter: the display fills
+    # with a comb of spurious lines (made in the SDR, not on the air) and an
+    # OVL warning (Mark, RTL-SDR V4 behind an MFJ switch, 2026-12-23). So the
+    # SDR's RF gain goes to the bottom of its range when the rig reports
+    # transmit, and back to what it was when the rig reports receive.
+    #
+    # Only where the transport can set the RF gain (SDRangel over REST; over
+    # rigctl, a program with Hamlib's RF level: SDRoxide, Brown), and not
+    # while the hardware's own AGC sets it. Nothing is changed if the present
+    # gain isn't known, since it could not be put back. "SDR Quiet On TX" in
+    # the settings turns it off.
+
+    def _quiet_on_tx_wanted(self):
+        try:
+            return str(gv.config.get_SDR_Quiet_On_TX()).lower() not in ("false", "0", "off")
+        except Exception:
+            return True
+
+    def _quiet_on_transmit(self):
+        tx = bool(getattr(self._model, "transmitting", False))
+        if tx == getattr(self, "_tx_seen", False):
+            return
+        self._tx_seen = tx
+        if not tx:
+            self._restore_tx_gain()
+            return
+        if not (self._quiet_on_tx_wanted() and self.has_rf_gain) or self.rf_gain_auto:
+            return
+        saved = self.controller.rf_gain
+        if saved is None:
+            return
+        low = self.rf_gain_range()[0]
+        if saved <= low:
+            return
+        self._tx_saved_gain = saved
+        console.debug("sdr", f"[sdr] transmitting: RF gain {saved} -> {low}")
+        self.controller.set_rf_gain(low)
+
+    def _restore_tx_gain(self):
+        saved = getattr(self, "_tx_saved_gain", None)
+        self._tx_saved_gain = None
+        if saved is None or not self.connected or not self.has_rf_gain:
+            return
+        console.debug("sdr", f"[sdr] receiving: RF gain back to {saved}")
+        self.controller.set_rf_gain(saved)
 
     # -- squelch -------------------------------------------------------------
     @property

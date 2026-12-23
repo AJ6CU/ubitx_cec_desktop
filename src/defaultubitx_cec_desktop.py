@@ -52,6 +52,8 @@ default_config_data = {
     # FIX (2026-12-18): the rigctld server for digital-mode programs. 4533,
     # not Hamlib's 4532: that is where Brown's own rigctld usually listens.
     "Rigctl Server Switch": "False",
+    # FIX (2026-12-23): the SDR's RF gain down while transmitting.
+    "SDR Quiet On TX": "True",
     "Rigctl Server Port": 4533,
     # 1 to start the SDR program if it is not already running. An SDR that
     # was already running is left running when this application closes; one

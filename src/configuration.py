@@ -385,6 +385,19 @@ class ConfigurationManager:
         self.saveConfig()
         self._notify_observers("SDR Port", port_val)
 
+    def get_SDR_Quiet_On_TX(self):
+        """
+        FIX (2026-12-23): the SDR's RF gain to the bottom while the rig
+        transmits, so leakage past the T/R switch doesn't overload it -- see
+        SDR_Link._quiet_on_transmit. "True" or "False".
+        """
+        return self.getValueOrDefault("SDR Quiet On TX")
+
+    def set_SDR_Quiet_On_TX(self, on):
+        self.config_data["SDR Quiet On TX"] = "True" if on else "False"
+        self.saveConfig()
+        self._notify_observers("SDR Quiet On TX", on)
+
     def get_Rigctl_Server_Switch(self) -> bool:
         """
         FIX (2026-12-18): the rigctld server for WSJT-X and the other
