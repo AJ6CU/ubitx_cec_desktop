@@ -6400,29 +6400,45 @@ class UbitxCecDesktop(sCTk):
         """
         FIX (2026-12-24): a digital-mode program keyed the radio in CW, and the
         rigctl server switched it to USB first (see DigitalModes.set_ptt).
-        Said in a dialog, as a future user would miss the console (Mark).
+        Said in a window, as a future user would miss the console (Mark).
 
-        FIX (2026-12-24): IN FRONT OF WSJT-X. The box is lifted and topmost
-        within the app, but the app was in the background -- WSJT-X had the
-        focus -- so on the Mac it opened behind (Mark). focus_force brings the
-        app forward first (on the Mac it activates the application); the
-        window is shown again if it was minimized.
+        FIX (2026-12-24): NOT MODAL. A message box takes the input and waits
+        for OK; opened in the middle of a PTT, it held the transmission up
+        until it was answered -- and it was behind WSJT-X, so nobody knew
+        (Mark: Tune hung). This window waits for nothing: the radio keys at
+        once, and the note stays on screen, on top, until closed. One at a
+        time -- a second switch raises the open one.
         """
+        old = getattr(self, "_usb_note", None)
         try:
-            if self.state() == "iconic":
-                self.deiconify()
-            self.lift()
-            self.focus_force()
+            if old is not None and old.winfo_exists():
+                old.lift()
+                old.attributes("-topmost", True)
+                return
         except Exception:
             pass
-        sCTkMessagebox.showinfo(
-            "Switched to USB",
-            f"A digital-mode program (WSJT-X, for example) keyed the radio while "
-            f"it was in {old_mode}. Digital modes need USB, so uBITX CEC Desktop "
-            f"switched the radio to USB before transmitting.\n\n"
-            f"WSJT-X sets the mode only when it connects: if the radio's mode is "
-            f"changed afterwards, it stays changed. Leave the radio in USB for "
-            f"digital modes.", master=self)
+        win = sCTkToplevel(self)
+        self._usb_note = win
+        win.title("Switched to USB")
+        self._over_app(win, 440, 210)
+        body = sCTkFrame(win, fg_color="transparent", border_width=0)
+        body.pack(fill="both", expand=True, padx=16, pady=14)
+        sCTkLabelSecondary(
+            body, wraplength=400, justify="left",
+            text=(f"A digital-mode program (WSJT-X, for example) keyed the radio "
+                  f"while it was in {old_mode}. Digital modes need USB, so "
+                  f"uBITX CEC Desktop switched the radio to USB before "
+                  f"transmitting.\n\nWSJT-X sets the mode only when it "
+                  f"connects: if the radio's mode is changed afterwards, it "
+                  f"stays changed. Leave the radio in USB for digital modes.")
+        ).pack(anchor="w")
+        sCTkButtonSecondary(body, text="OK", width=80,
+                            command=win.destroy).pack(anchor="e", pady=(12, 0))
+        try:
+            win.lift()
+            win.attributes("-topmost", True)
+        except Exception:
+            pass
 
     def _eeprom_backup(self):
         """
