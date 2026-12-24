@@ -163,6 +163,12 @@ def _():
     app.model.vfo_a = 10136000
     assert p.handle("f") == "10136000\n"
 
+@case("the lock: get_lock_mode answers 0, set_lock_mode is accepted (Hamlib asks around F)")
+def _():
+    _, _, p = protocol()
+    assert p.handle("\\get_lock_mode") == "0\n"
+    assert p.handle("\\set_lock_mode 0") == "RPRT 0\n"
+
 @case("F outside the radio's range is refused")
 def _():
     _, _, p = protocol()
@@ -247,7 +253,7 @@ def _():
 @case("unknown commands are 'not implemented'; q closes")
 def _():
     _, _, p = protocol()
-    assert p.handle("\\get_lock_mode") == "RPRT -4\n"
+    assert p.handle("\\get_rit") == "RPRT -4\n"
     assert p.handle("l STRENGTH") == "RPRT -4\n"
     assert p.handle("q") is None
 

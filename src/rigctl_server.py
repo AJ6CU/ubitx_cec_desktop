@@ -40,6 +40,7 @@ its answer. So the radio link is used from one place, as it always has been.
 import queue
 import socket
 import threading
+import time
 
 import console
 
@@ -161,6 +162,14 @@ class RigctlProtocol:
         if cmd == "\\get_powerstat":
             return "1\n"
         if cmd == "\\set_vfo_opt":
+            return rprt(RIG_OK)
+        # FIX (2026-12-24): THE LOCK, answered. Hamlib asks \get_lock_mode
+        # around each frequency WSJT-X sets; "not implemented" made it ask and
+        # set again before keying -- each frequency twice before every PTT.
+        # The radio's lock is not a rigctl lock: 0, and setting it is accepted.
+        if cmd == "\\get_lock_mode":
+            return "0\n"
+        if cmd == "\\set_lock_mode":
             return rprt(RIG_OK)
 
         if cmd == "f":
@@ -299,8 +308,9 @@ class RigctlServer:
                     reply = self.protocol.handle(line, client)
                     # FIX (2026-12-24): every request and its answer, with
                     # --debug rigctl -- to see what a program asks and when.
-                    console.debug("rigctl", f"[rigctl] {client} < {line.strip()!r}  > "
-                                  f"{(reply or '').strip()!r}")
+                    # FIX (2026-12-24): with the time, to see the gaps.
+                    console.debug("rigctl", f"[rigctl] {time.monotonic() % 1000:7.3f} "
+                                  f"{client} < {line.strip()!r}  > {(reply or '').strip()!r}")
                     if reply is None:
                         return
                     if reply:
