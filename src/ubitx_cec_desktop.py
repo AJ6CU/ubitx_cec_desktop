@@ -6396,6 +6396,21 @@ class UbitxCecDesktop(sCTk):
             return self.CW_KEYERS.get(value, str(value))
         return str(value)
 
+    def digital_mode_note(self, old_mode):
+        """
+        FIX (2026-12-24): a digital-mode program keyed the radio in CW, and the
+        rigctl server switched it to USB first (see DigitalModes.set_ptt).
+        Said in a dialog, as a future user would miss the console (Mark).
+        """
+        sCTkMessagebox.showinfo(
+            "Switched to USB",
+            f"A digital-mode program (WSJT-X, for example) keyed the radio while "
+            f"it was in {old_mode}. Digital modes need USB, so uBITX CEC Desktop "
+            f"switched the radio to USB before transmitting.\n\n"
+            f"WSJT-X sets the mode only when it connects: if the radio's mode is "
+            f"changed afterwards, it stays changed. Leave the radio in USB for "
+            f"digital modes.", master=self)
+
     def _eeprom_backup(self):
         """
         Compare and copy the radio's stored settings.

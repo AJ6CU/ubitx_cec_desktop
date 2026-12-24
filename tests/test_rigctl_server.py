@@ -169,6 +169,34 @@ def _():
     assert p.handle("\\get_lock_mode") == "0\n"
     assert p.handle("\\set_lock_mode 0") == "RPRT 0\n"
 
+@case("PTT in CW: USB first, the PTT command a moment later, and the operator told")
+def _():
+    app, _, p = protocol()
+    app.model.mode_a = "CWL"
+    told = []
+    app.digital_mode_note = lambda old: told.append(old)
+    assert p.handle("T 1") == "RPRT 0\n"
+    assert app.connection.sent == [("mode", "USB")], app.connection.sent
+    app.advance(rs.MODE_SETTLE_MS)
+    assert app.connection.sent == [("mode", "USB"), ("ptt", True)], app.connection.sent
+    assert told == ["CWL"], told
+    app.advance(rs.KEEPALIVE_MS)
+    assert app.connection.sent[-1] == ("ptt", True), "no keepalive after the delayed start"
+
+@case("PTT in CW released before the delayed start: never keyed")
+def _():
+    app, _, p = protocol()
+    app.model.mode_a = "CWU"
+    p.handle("T 1"); p.handle("T 0")
+    app.advance(rs.MODE_SETTLE_MS + rs.KEEPALIVE_MS)
+    assert ("ptt", True) not in app.connection.sent, app.connection.sent
+
+@case("PTT in USB: no mode change, keyed at once")
+def _():
+    app, _, p = protocol()
+    p.handle("T 1")
+    assert app.connection.sent == [("ptt", True)], app.connection.sent
+
 @case("F outside the radio's range is refused")
 def _():
     _, _, p = protocol()

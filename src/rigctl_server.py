@@ -46,6 +46,7 @@ import console
 
 DEFAULT_PORT = 4533
 KEEPALIVE_MS = 2000          # the firmware's watchdog is 5 s
+MODE_SETTLE_MS = 150         # after a mode change, before the PTT command (see set_ptt)
 POLL_MS = 20
 CALL_TIMEOUT_S = 2.0
 
@@ -505,13 +506,39 @@ class DigitalModes:
             console.warn(f"[rigctl] PTT refused: {m.tx_dial_hz()} Hz is outside the "
                          f"radio's band lock (bands in kHz: {ranges})")
             return RIG_ERJCTED
+        # FIX (2026-12-24): NOT IN CW. A digital-mode program keying the radio
+        # in CW sends no proper signal, and WSJT-X sets its mode only when it
+        # connects -- a mode changed on the radio afterwards stays (Mark: FT8
+        # on 30 m in CWL). The radio goes to USB first, the PTT command a
+        # moment later (the Nano drops a command sent while it is still
+        # carrying out the last), and the operator is told why.
+        tx_mode = m.mode_of(getattr(m, "tx_vfo", m.rx_vfo))
+        to_usb = str(tx_mode).startswith("CW")
+        if to_usb and not self._ptt_on:
+            console.warn(f"[rigctl] PTT in {tx_mode}: digital modes need USB -- "
+                         f"switching the radio to USB first")
+            self.app.connection.set_mode_everywhere("USB")
+            note = getattr(self.app, "digital_mode_note", None)
+            if note:
+                self.app.after(0, lambda: note(tx_mode))
         console.debug("rig", f"[rigctl] PTT on at {m.tx_dial_hz()} Hz")
         self._ptt_owner = client
         if not self._ptt_on:
             self._ptt_on = True
-            self.app.connection.set_digital_ptt(True)
-            self._keepalive_id = self.app.after(KEEPALIVE_MS, self._keepalive)
+            if to_usb:
+                self.app.after(MODE_SETTLE_MS, self._key_after_mode)
+            else:
+                self._key()
         return RIG_OK
+
+    def _key(self):
+        self.app.connection.set_digital_ptt(True)
+        self._keepalive_id = self.app.after(KEEPALIVE_MS, self._keepalive)
+
+    def _key_after_mode(self):
+        """The PTT command, once the mode change has gone -- unless released meanwhile."""
+        if self._ptt_on and self._keepalive_id is None:
+            self._key()
 
     def _keepalive(self):
         self._keepalive_id = None
