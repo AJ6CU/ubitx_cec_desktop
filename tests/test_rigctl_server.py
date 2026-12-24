@@ -163,11 +163,10 @@ def _():
     app.model.vfo_a = 10136000
     assert p.handle("f") == "10136000\n"
 
-@case("the lock: get_lock_mode answers 0, set_lock_mode is accepted (Hamlib asks around F)")
+@case("the lock stays 'not implemented': answered 0, WSJT-X stopped there")
 def _():
     _, _, p = protocol()
-    assert p.handle("\\get_lock_mode") == "0\n"
-    assert p.handle("\\set_lock_mode 0") == "RPRT 0\n"
+    assert p.handle("\\get_lock_mode") == "RPRT -4\n"
 
 @case("PTT in CW: USB first, the PTT command a moment later, and the operator told")
 def _():

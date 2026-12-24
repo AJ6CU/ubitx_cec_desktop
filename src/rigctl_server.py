@@ -164,14 +164,8 @@ class RigctlProtocol:
             return "1\n"
         if cmd == "\\set_vfo_opt":
             return rprt(RIG_OK)
-        # FIX (2026-12-24): THE LOCK, answered. Hamlib asks \get_lock_mode
-        # around each frequency WSJT-X sets; "not implemented" made it ask and
-        # set again before keying -- each frequency twice before every PTT.
-        # The radio's lock is not a rigctl lock: 0, and setting it is accepted.
-        if cmd == "\\get_lock_mode":
-            return "0\n"
-        if cmd == "\\set_lock_mode":
-            return rprt(RIG_OK)
+        # FIX (2026-12-24): \get_lock_mode stays "not implemented". Answered 0,
+        # WSJT-X (Hamlib) stopped there -- no PTT, no more polls (Mark, Tune).
 
         if cmd == "f":
             return f"{self.call(self.rig.get_freq)}\n"
