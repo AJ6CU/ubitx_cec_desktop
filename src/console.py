@@ -17,6 +17,8 @@ Now there are two kinds of line:
         rig      the rig's messages, requests and state (ubitx_link)
         sdr      what the SDR link does and finds
         trace    every SDR command sent, and every change seen in the SDR
+        rigctl   every request a digital-mode program makes of the rigctl
+                 server, with its answer
         timing   how long after the reboot each step of the rig's start-up
                  arrives
         app      everything else -- channels, settings, the window
@@ -35,7 +37,7 @@ import os
 import sys
 import time
 
-TOPICS = ("rig", "sdr", "trace", "timing", "app")
+TOPICS = ("rig", "sdr", "trace", "timing", "app", "rigctl")
 
 
 def _names(text):

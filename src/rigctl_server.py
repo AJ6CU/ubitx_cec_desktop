@@ -295,7 +295,12 @@ class RigctlServer:
                 buf += data
                 while b"\n" in buf:
                     raw, buf = buf.split(b"\n", 1)
-                    reply = self.protocol.handle(raw.decode("ascii", "replace"), client)
+                    line = raw.decode("ascii", "replace")
+                    reply = self.protocol.handle(line, client)
+                    # FIX (2026-12-24): every request and its answer, with
+                    # --debug rigctl -- to see what a program asks and when.
+                    console.debug("rigctl", f"[rigctl] {client} < {line.strip()!r}  > "
+                                  f"{(reply or '').strip()!r}")
                     if reply is None:
                         return
                     if reply:
