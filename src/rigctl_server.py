@@ -457,9 +457,33 @@ class DigitalModes:
             target = getattr(link, "_freq_sent", None)
         if target is None:
             target = int(m.frequency(m.rx_vfo))
+        # FIX (2026-12-24): OUT OF CW HERE, not only at PTT. With the radio in
+        # CW, WSJT-X set the frequency for Tune and then stalled -- 20 s and
+        # more, no polls, no PTT -- so the switch at PTT never came (Mark).
+        # Every program on this link is a digital-mode one; it sets the
+        # frequency before it transmits, and wants USB.
+        to_usb = self._leave_cw("set the frequency")
         if int(target) != hz:
-            link.tune_to(hz)
+            link.tune_to(hz, "USB" if to_usb else None)
+        elif to_usb:
+            link.set_mode_everywhere("USB")
         return RIG_OK
+
+    def _leave_cw(self, what):
+        """
+        True if the radio is in CW (and so must go to USB): says so on the
+        console and in the app's note. The caller sends the mode change.
+        """
+        m = self.app.model
+        mode = m.mode_of(getattr(m, "tx_vfo", m.rx_vfo))
+        if not str(mode).startswith("CW"):
+            return False
+        console.warn(f"[rigctl] a program {what} in {mode}: digital modes need "
+                     f"USB -- switching the radio to USB")
+        note = getattr(self.app, "digital_mode_note", None)
+        if note:
+            self.app.after(0, lambda: note(mode))
+        return True
 
     def get_mode(self):
         m = self.app.model
@@ -506,15 +530,9 @@ class DigitalModes:
         # on 30 m in CWL). The radio goes to USB first, the PTT command a
         # moment later (the Nano drops a command sent while it is still
         # carrying out the last), and the operator is told why.
-        tx_mode = m.mode_of(getattr(m, "tx_vfo", m.rx_vfo))
-        to_usb = str(tx_mode).startswith("CW")
-        if to_usb and not self._ptt_on:
-            console.warn(f"[rigctl] PTT in {tx_mode}: digital modes need USB -- "
-                         f"switching the radio to USB first")
+        to_usb = not self._ptt_on and self._leave_cw("keyed PTT")
+        if to_usb:
             self.app.connection.set_mode_everywhere("USB")
-            note = getattr(self.app, "digital_mode_note", None)
-            if note:
-                self.app.after(0, lambda: note(tx_mode))
         console.debug("rig", f"[rigctl] PTT on at {m.tx_dial_hz()} Hz")
         self._ptt_owner = client
         if not self._ptt_on:

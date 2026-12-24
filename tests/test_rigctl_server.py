@@ -190,6 +190,34 @@ def _():
     app.advance(rs.MODE_SETTLE_MS + rs.KEEPALIVE_MS)
     assert ("ptt", True) not in app.connection.sent, app.connection.sent
 
+@case("F in CW: USB with the new frequency, and the operator told (WSJT-X stalls in CW before PTT)")
+def _():
+    app, _, p = protocol()
+    app.model.mode_a = "CWU"
+    told, tuned = [], []
+    app.digital_mode_note = lambda old: told.append(old)
+    app.connection.tune_to = lambda hz, mode=None: tuned.append((hz, mode))
+    assert p.handle("F 10136000") == "RPRT 0\n"
+    assert tuned == [(10136000, "USB")], tuned
+    app.advance(0)
+    assert told == ["CWU"], told
+
+@case("F in CW to the frequency it is already on: the mode alone goes to USB")
+def _():
+    app, _, p = protocol()
+    app.model.mode_a = "CWL"
+    p.handle("F 14074000")
+    assert app.connection.sent == [("mode", "USB")], app.connection.sent
+
+@case("F in USB: the frequency only, no mode, no note")
+def _():
+    app, _, p = protocol()
+    told, tuned = [], []
+    app.digital_mode_note = lambda old: told.append(old)
+    app.connection.tune_to = lambda hz, mode=None: tuned.append((hz, mode))
+    p.handle("F 10136000"); app.advance(0)
+    assert tuned == [(10136000, None)] and told == [], (tuned, told)
+
 @case("PTT in USB: no mode change, keyed at once")
 def _():
     app, _, p = protocol()
