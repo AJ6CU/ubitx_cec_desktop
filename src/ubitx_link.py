@@ -3482,8 +3482,13 @@ class uBITX_Link:
     #   to TX     0x103, 1 byte, ms / 2                          -- at boot
     #   to RX     0x102, 1 byte, ms / 10                         -- at boot
     CW_KEY_VALUES = {"STRAIGHT": 0, "IAMBICA": 1, "IAMBICB": 2}
+    # FIX (2026-12-24): delay to RX 10-2500, not 0-2550. KD8CEC checks the
+    # stored byte as it boots and puts 600 ms in place of anything under 1 or
+    # over 250 (ubitx_20.ino: cwDelayTime < 1 || > 250 -> 60), so a 0 from
+    # the config file was written, then read back as 600 after the restart
+    # (Mark). The delay to TX has no such check.
     CW_LIMITS = {"cw_wpm": (5, 60), "cw_tone": (100, 2000),
-                 "cw_delay_tx_ms": (0, 500), "cw_delay_rx_ms": (0, 2550)}
+                 "cw_delay_tx_ms": (0, 500), "cw_delay_rx_ms": (10, 2500)}
 
     def _cw_setting(self, key, value):
         """

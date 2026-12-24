@@ -63,7 +63,7 @@ CW_CAL_BOUNDS = {'LOW': 11048000, 'HIGH': 12010000}
 CW_TONE_BOUNDS = {'LOW':100, 'HIGH': 2000}
 CW_SPEED_WPM_BOUNDS = {'LOW':1, 'HIGH': 250}
 CW_START_TX_BOUNDS = {'LOW': 0, 'HIGH': 500}
-CW_DELAY_Return_RX_BOUNDS = {'LOW': 0, 'HIGH': 2550}
+CW_DELAY_Return_RX_BOUNDS = {'LOW': 10, 'HIGH': 2500}   # FIX (2026-12-24): what KD8CEC keeps; see uBITX_Link.CW_LIMITS
 
 FREQ_BOUNDS ={'LOW':0, 'HIGH':60000000}            # Min/Max for valid frequencies.
 

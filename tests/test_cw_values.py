@@ -152,11 +152,21 @@ def _():
 def _():
     assert "set_cw" in sfound, "no set_cw"
     l, sent, _ = rig()
-    for key, bad in (("cw_wpm", 2), ("cw_tone", 5000), ("cw_delay_rx_ms", 3000)):
+    for key, bad in (("cw_wpm", 2), ("cw_tone", 5000), ("cw_delay_rx_ms", 3000),
+                     ("cw_delay_rx_ms", 0), ("cw_delay_rx_ms", 2510)):
         try: l.set_cw(key, bad)
         except ValueError: pass
         else: raise AssertionError(f"{key} {bad} accepted")
     assert sent == [], sent
+
+@case("delay to RX: the ends KD8CEC keeps are taken (10 and 2500 ms)")
+def _():
+    l, sent, timers = rig()
+    l.set_cw("cw_delay_rx_ms", 10)
+    assert sent[0] == [32, 0x02, 0x01, 1, (2 + 1 + 1) % 256, 1], sent
+    ack(l, 0x102); timers[-1]()
+    l.set_cw("cw_delay_rx_ms", 2500)
+    assert sent[-1] == [32, 0x02, 0x01, 1, (2 + 1 + 1) % 256, 250], sent
 
 @case("a report after the restart clears the waiting value")
 def _():

@@ -6615,7 +6615,10 @@ class UbitxCecDesktop(sCTk):
                     else:
                         self.connection.set_cw(name, c)
                 except (ValueError, KeyError):
-                    refused.append(label)
+                    # FIX (2026-12-24): with the range the radio keeps, so a
+                    # refused 0 says what would be taken (Mark).
+                    low_high = uBITX_Link.CW_LIMITS.get(name)
+                    refused.append(f"{label} ({low_high[0]}-{low_high[1]})" if low_high else label)
             for t in ticks:
                 t.set(False)
             repaint()
