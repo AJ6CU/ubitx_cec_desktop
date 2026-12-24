@@ -410,7 +410,21 @@ class DigitalModes:
         return getattr(self.app, "rig_state", "") == "connected"
 
     def get_freq(self):
+        """
+        FIX (2026-12-24): WHERE THE RADIO IS GOING while a write is on its way,
+        as set_freq judges it. WSJT-X reads the frequency back as soon as it
+        has set it; a band change takes the Nano a moment to report, so the
+        read found the old band, WSJT-X took it that the radio had moved back,
+        and its band box went back to the old band for a while, the radio
+        already on the new one (Mark: 30 m, then 20 m again).
+        """
         m = self.app.model
+        link = getattr(self.app, "connection", None)
+        pending = getattr(link, "_freq_intent", None)
+        if pending is None:
+            pending = getattr(link, "_freq_sent", None)
+        if pending is not None:
+            return int(pending)
         return int(m.frequency(m.rx_vfo))
 
     def set_freq(self, hz):

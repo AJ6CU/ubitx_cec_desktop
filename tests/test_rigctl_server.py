@@ -148,6 +148,21 @@ def _():
     p.handle("F 14074060"); p.handle("F 14074000")
     assert link.sent == [("tune", 14074060), ("tune", 14074000)], link.sent
 
+@case("f right after F answers the new frequency, before the radio has reported it")
+def _():
+    app, _, p = protocol()
+    link = app.connection
+    link._freq_intent, link._freq_sent = None, None
+    def tune_unconfirmed(hz, mode=None):        # a band change: no report yet
+        link.sent.append(("tune", hz)); link._freq_intent = hz; link._freq_sent = hz
+    link.tune_to = tune_unconfirmed
+    p.handle("F 10136000")
+    assert app.model.vfo_a == 14074000          # the radio has not said so yet
+    assert p.handle("f") == "10136000\n", "read back the old band"
+    link._freq_intent = link._freq_sent = None  # reported: the model has it
+    app.model.vfo_a = 10136000
+    assert p.handle("f") == "10136000\n"
+
 @case("F outside the radio's range is refused")
 def _():
     _, _, p = protocol()
