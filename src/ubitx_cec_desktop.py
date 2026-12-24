@@ -6401,7 +6401,20 @@ class UbitxCecDesktop(sCTk):
         FIX (2026-12-24): a digital-mode program keyed the radio in CW, and the
         rigctl server switched it to USB first (see DigitalModes.set_ptt).
         Said in a dialog, as a future user would miss the console (Mark).
+
+        FIX (2026-12-24): IN FRONT OF WSJT-X. The box is lifted and topmost
+        within the app, but the app was in the background -- WSJT-X had the
+        focus -- so on the Mac it opened behind (Mark). focus_force brings the
+        app forward first (on the Mac it activates the application); the
+        window is shown again if it was minimized.
         """
+        try:
+            if self.state() == "iconic":
+                self.deiconify()
+            self.lift()
+            self.focus_force()
+        except Exception:
+            pass
         sCTkMessagebox.showinfo(
             "Switched to USB",
             f"A digital-mode program (WSJT-X, for example) keyed the radio while "
