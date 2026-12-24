@@ -71,6 +71,58 @@ This file is the starting point. The details live in four earlier docs beside it
 4. **Whether the hub, sound card and switch** go on the Raduino board itself, or stay separate modules joined by short leads.
 5. **The order of work.** A suggestion follows.
 
+## Progress (2026-12-20)
+
+- **Steps 1–2 done:** KD8CEC 1.21 on branch `version1.21` (AJ6CU/KD8CEC-V2.0-for-uBITX): Nextion build defaults, 57600 baud, PTT command 22 with a 5 s watchdog (`22 1` repeated every 2 s holds transmit), version `+v1.210`. Bench-tested (once, keepalive, and "crash"). Not yet published as hex files.
+- **rigctld server in uBITX CEC Desktop** (patches 0001–0004, applied): WSJT-X as "Hamlib NET rigctl" at localhost:4533. CAT, frequency, mode and PTT work. Use Split Operation **None**; Fake It changed the frequency mid-transmission and held the radio in TX (to retest later with `--debug rig`). WSJT-X hops 60 Hz off the dial for a moment when it connects, then sets the right frequency; harmless.
+- **Clone Nanos:** some can't hold the 57600 link. Measured clock error with `tests/tools/nano_link_test` (5-minute clock mode): +0.057 %, −0.087 % and −0.134 % work in the radio; −0.36 % fails. Rough guide for the help: within about ±0.15 %.
+- **Noise on the bench:** a drifting hump near 14.0 MHz was the Airspy HF+ Discovery picking up local noise through its thin coax and micro-USB cable. The RTL-SDR V4 and RSPdx were clean in the same place. Lessons for the internal build: short, well-shielded coax (RG316DS/RG400) to the SDR with a mix-31 choke at the SDR end; short, twisted, shielded hub leads; ferrites on USB cables.
+- **FT8 receive working (2026-12-21):** Brown's Speakers set to a Multi-Output Device ("Brown+BlackHole": Mac mini Speakers as primary, BlackHole 2ch with drift correction, 48 kHz); WSJT-X input BlackHole 2ch, output the USB sound card. Decodes every cycle, DT about +0.4 s (Brown's audio delay; fine). Input level to about 30–40 dB.
+- **Next:** set the transmit level with Tune into a dummy load (needs a wattmeter, or the supply's current; the uBITX has no power reading yet), then on air at low power.
+- **Sound cards compared on the Mac (2026-12-21),** each plugged straight into the Mac (not a hub), checked for: shows up, 48 kHz, clean Tune tone in headphones with smooth level. All three pass. Their inputs (mic) don't matter while receive comes from the SDR.
+  - **HW-349 bare board** (C-Media 0x0014, 48-pin chip with a 12 MHz crystal, likely CM119 family; PCB-edge USB plug): **chosen for inside the radio.** Solder the hub's wires to its four USB pads and the audio leads to the jack pads.
+  - **Sabrent AU-MMSA** (C-Media 0x0014): bench card and spare. Its earlier failure to appear on the Mac was the hub, not the card.
+  - **"USB PnP Sound Device"** (C-Media 0x0008, a different/older model): spare.
+- **Later:** FT8 in Brown without WSJT-X. Brown decodes FT8 itself (band/mode section → FT8). Transmitting from Brown would need it to send tones to the USB sound card and key the uBITX through uBITX CEC Desktop's rigctld server; not yet known whether Brown can act as a rig-control client.
+
+## Progress (2026-12-23): FT8 on the air
+
+- **"No SSB power" was the firmware build:** `UBITX_BOARD_VERSION` was 2. It must be 5 for V5/V6 (4 for V3/V4), or the usbCarrier check replaces the stored carrier and SSB is silent on TX and RX while CW works. KD8CEC 1.21 now defaults to 5 (patch 0005).
+- **Transmit audio:** C-Media green (output) jack → 1 kΩ series → 1 kΩ trimmer to ground → wiper → 10 µF (+ toward radio) → MIC. First through the V6 front mic jack (tip = MIC, ring = PTT, sleeve = GND), then moved to the **AUDIO1 header inside the radio**. On Mark's board, checked with a meter: **the end pin is MIC (continuity to the mic-jack tip), the next pin is GND.** Two AI-written pinouts found online disagreed; don't trust either. Use shielded cable, shield grounded at the radio end only. PTT needs no wire (command 22 over CAT). Leave the front mic jack empty during FT8 (it's in parallel).
+- **Power, WSJT-X Pwr slider (about 3 dB per 10 %):** 20 m tops out near 4.3 W and compresses above ~90 % → use **90 % (~2.75 W)**. 40 m into the end-fed compresses from ~85 % → use **80–85 % (~4.7–6.6 W)**. Tick "Remember power settings by band". Re-measure if the trimmer changes.
+- **First spots:** W5ZN on 20 m (1,303 miles, 23:47 UTC 12-23); on 40 m 25+ stations in 3 minutes, 29–1,877 miles.
+- **SDR quiet on transmit** (uBITX CEC Desktop patch 0005, applied): while the rig transmits, the app drops the SDR's RF gain to the bottom of its range and restores it on receive. Works for SDRoxide/Brown (rigctl RF level) and SDRangel (REST); nothing changes for SDR++/Gqrx or with auto gain. Setting "SDR Quiet On TX" (default True); no Setup toggle yet. Confirmed on air with `--debug sdr`.
+- **The comb on transmit is in the RTL-SDR V4, not on the air.** Even at 0 gain it sees about −30 to −39 dBm of leakage past the MFJ T/R switch and shows an intermod comb spaced at the audio offset (~1.5 kHz), shrinking faster than the signal as power drops. A remote KiwiSDR (7.035–7.11 MHz) showed only the FT8 segment, no comb. For a clean display: the RSPdx (14-bit) or a fixed attenuator in the SDR line.
+- **A stuck carrier once** (~700 Hz tone, steady carrier near the dial, rig in receive) cleared by power-cycling the rig. Not explained. If it returns, before power-cycling note: TX indicator and wattmeter, the app's TX/RX state, whether the carrier follows the rig's tuning, and what happened just before.
+
+## Idea: protecting the SDR on transmit
+
+The leakage seen now (about −30 to −39 dBm, ~1 µW) is harmless to the RTL-SDR, about 40 dB below the commonly quoted ~+10 dBm limit. The danger is a fault: the MFJ switch failing or a wiring mistake would put 5–10 W (+37 to +40 dBm) into the SDR.
+
+- **Fixed attenuator, 10–20 dB,** in the SDR line: also reduces the overload comb; HF has signal to spare.
+- **A limiter/protector on the SDR input.** Example: KiwiSDR NZ "SDR Protection Circuit V2" (https://kiwisdr.nz/products/sdr-protection-circuit-v2), $60 NZD, sold out at the time: clamp diodes after an RF transformer, back-to-back switching diodes, and a replaceable 100 mA fast-blow fuse (the author measured ~2 s to blow at 1 W, ~1 s at 10 W, instant at 100 W). Needs a good ground for the diodes to work, especially with an ungrounded antenna. The page gives no insertion loss, frequency range or connectors (the RTL-SDR needs SMA). It does nothing in normal use, so it won't fix the comb.
+- **DIY version:** a small fuse or resistor, then back-to-back diodes to ground, in a small box with SMA/BNC connectors.
+- **For step 8's board:** consider a protector (diodes + fuse) on the SDR port in addition to the relay that grounds the SDR input on transmit, so a relay or timing fault can't kill the SDR.
+
+## Mark's plan (2026-12-17)
+
+This plan supersedes the suggested order below. Open issues get settled as each step reaches them.
+
+1. **Confirm the 1.2 base.** Check that Mark's GitHub copy of KD8CEC 1.2 is the latest (compare with upstream phdlee/ubitx). Mark is sorting out where the 1.2 repo lives.
+2. **Add PTT (command 22) to 1.2.** Check the Nano's flash headroom first. Include the 15–20 s watchdog, and make sure `checkPTT()` doesn't undo it.
+3. **Wire the hub:** RTL-SDR, USB sound card, USB-TTL (the app's link) and the Raduino's CAT/flash port.
+4. **Test with Brown and WSJT-X.** Keep the external antenna switch in line. Test the watchdog by killing WSJT-X in the middle of a transmission.
+5. **Move the PTT change to the Pico (KD8CEC 2.0).** Mostly the same code; the serial port differs.
+6. **Test** on the Pico board.
+7. **EEPROM emulation on the Pico with LittleFS**, so U4 can come off the board.
+   - The firmware already switches on `USE_I2C_EEPROM` (`ubitx.h`): without it, `EEPROMTYPE` is the standard `EEPROM` object. The begin call at `ubitx_20.ino:1637` changes, and `MAXEEPROMSIZE` stays 2048.
+   - LittleFS gives wear leveling and survives a power cut during a write. **Saves still have to be delayed:** each save is a flash erase/program that stalls the CPU with interrupts off. Use a dirty flag in a small wrapper behind `EEPROMTYPE` (the 54 call sites stay as they are), and save after about 30 s of no changes, never while transmitting or keying, and about 1 s after a Settings Editor (CAT) write.
+   - Existing boards moving over: the `eeprom_transfer` sketch, a one-time copy at boot from a 24C256 at 0x50, or a Settings Editor restore. The help should say to back up before reflashing (changing the Arduino IDE's flash/filesystem size moves the storage area).
+8. **One board for the hub, the 5 V supply and the antenna switch**, with the Adafruit hub as a daughter card and the relay driven by the Raduino's opto PTT output. To consider: a jumper option for the radio's T/R line so standard Raduinos (no opto output) can use it, keeping the 5 V supply's switching noise away from the SDR, and a protector (diodes + fuse) on the SDR port (see "Idea: protecting the SDR on transmit").
+9. **The new Raduino:** a CW connector, the Nextion socket, the Si5351 daughter board, perhaps a built-in USB-TTL daughter board (a build option on the V6, where the Pico's two USB serial ports overlap it). **Under consideration:** a write-only SPI output to a 2.8" status display (power on, frequency, etc.) to replace the V6's present screen, filling the front-panel cutout without a Nextion.
+   - Pins: SPI on GP16–19 is free, but the D/C line (GP8 on Rev 10) clashes with the AUX UART on GP8/9 in the proposal. Pick one, or put D/C on GP13.
+   - Noise: keep the SPI traces short and away from the clocks, and update slowly.
+
 ## A suggested order
 
 1. **Test the hub on the bench**, outside the radio: the USB-TTL adapter, RTL-SDR and sound card behind it, from one cable. The app should work unchanged. Re-pick the serial port in Setup if its name changes.
