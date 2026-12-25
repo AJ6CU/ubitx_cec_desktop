@@ -212,6 +212,19 @@ def _():
     app.advance(0)
     assert told == ["CWU"], told
 
+@case("M USB then T 1 before the radio reports USB: no switch of our own, no note, PTT after the settle")
+def _():
+    app, _, p = protocol()
+    app.model.mode_a = "CWU"
+    told = []
+    app.digital_mode_note = lambda old: told.append(old)
+    app.connection.set_mode_everywhere = lambda mode: app.connection.sent.append(("mode", mode))  # not reported yet
+    p.handle("M USB -1"); p.handle("T 1")
+    assert app.connection.sent == [("mode", "USB")], app.connection.sent
+    app.advance(rs.MODE_SETTLE_MS)
+    assert app.connection.sent == [("mode", "USB"), ("ptt", True)], app.connection.sent
+    assert told == [], told
+
 @case("PTT in USB: no mode change, keyed at once")
 def _():
     app, _, p = protocol()

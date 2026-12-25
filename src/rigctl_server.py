@@ -507,9 +507,24 @@ class DigitalModes:
             return RIG_EIO
         console.debug("rig", f"[rigctl] program asks for {mode}")
         m = self.app.model
+        # FIX (2026-12-24): remembered, so a PTT straight after is not taken
+        # for one in CW while the radio is still on its way (see set_ptt).
+        self._program_mode = (mode, time.monotonic())
         if m.mode_of(m.rx_vfo) != mode:
             self.app.connection.set_mode_everywhere(mode)
         return RIG_OK
+
+    def _program_left_cw(self):
+        """
+        FIX (2026-12-24): the program itself asked for a mode other than CW a
+        moment ago. WSJT-X sends "M USB" and then "T 1" 180 ms later -- before
+        the radio has reported USB -- and the PTT check took the CW the model
+        still showed for a switch of its own, with a note saying the app had
+        done what WSJT-X did (Mark).
+        """
+        asked = getattr(self, "_program_mode", None)
+        return (asked is not None and not str(asked[0]).startswith("CW")
+                and time.monotonic() - asked[1] < USB_SWITCH_QUIET_S)
 
     def get_ptt(self):
         return self._ptt_on or bool(getattr(self.app.model, "transmitting", False))
@@ -541,14 +556,18 @@ class DigitalModes:
         # on 30 m in CWL). The radio goes to USB first, the PTT command a
         # moment later (the Nano drops a command sent while it is still
         # carrying out the last), and the operator is told why.
-        to_usb = not self._ptt_on and self._leave_cw("keyed PTT")
+        # A mode the program has just asked for is on its way: the PTT still
+        # waits for it, but nothing is switched or announced.
+        in_cw = str(m.mode_of(getattr(m, "tx_vfo", m.rx_vfo))).startswith("CW")
+        settling = not self._ptt_on and in_cw and self._program_left_cw()
+        to_usb = not self._ptt_on and not settling and self._leave_cw("keyed PTT")
         if to_usb:
             self.app.connection.set_mode_everywhere("USB")
         console.debug("rig", f"[rigctl] PTT on at {m.tx_dial_hz()} Hz")
         self._ptt_owner = client
         if not self._ptt_on:
             self._ptt_on = True
-            if to_usb:
+            if to_usb or settling:
                 self.app.after(MODE_SETTLE_MS, self._key_after_mode)
             else:
                 self._key()
