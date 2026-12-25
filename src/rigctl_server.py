@@ -46,6 +46,7 @@ import console
 
 DEFAULT_PORT = 4533
 KEEPALIVE_MS = 2000          # the firmware's watchdog is 5 s
+USB_SWITCH_QUIET_S = 3.0      # a switch to USB is announced once in this time
 MODE_SETTLE_MS = 150         # after a mode change, before the PTT command (see set_ptt)
 POLL_MS = 20
 CALL_TIMEOUT_S = 2.0
@@ -164,8 +165,16 @@ class RigctlProtocol:
             return "1\n"
         if cmd == "\\set_vfo_opt":
             return rprt(RIG_OK)
-        # FIX (2026-12-24): \get_lock_mode stays "not implemented". Answered 0,
-        # WSJT-X (Hamlib) stopped there -- no PTT, no more polls (Mark, Tune).
+        # FIX (2026-12-24): THE MODE LOCK, AS RIGCTLD ANSWERS IT: "0", then
+        # "RPRT 0". Hamlib 4.7's netrigctl asks \get_lock_mode before every
+        # mode change and reads TWO lines. One line -- "RPRT -4", or "0" alone
+        # -- left it waiting 20 s for the second, after which it dropped the
+        # mode change: WSJT-X stalled 20 s per try and never sent "M USB"
+        # (Mark's WSJT-X_RigControl.log: rig_set_mode elapsed=20020ms).
+        if cmd == "\\get_lock_mode":
+            return "0\nRPRT 0\n"
+        if cmd == "\\set_lock_mode":
+            return rprt(RIG_OK)
 
         if cmd == "f":
             return f"{self.call(self.rig.get_freq)}\n"
@@ -457,16 +466,11 @@ class DigitalModes:
             target = getattr(link, "_freq_sent", None)
         if target is None:
             target = int(m.frequency(m.rx_vfo))
-        # FIX (2026-12-24): OUT OF CW HERE, not only at PTT. With the radio in
-        # CW, WSJT-X set the frequency for Tune and then stalled -- 20 s and
-        # more, no polls, no PTT -- so the switch at PTT never came (Mark).
-        # Every program on this link is a digital-mode one; it sets the
-        # frequency before it transmits, and wants USB.
-        to_usb = self._leave_cw("set the frequency")
+        # FIX (2026-12-24): THE FREQUENCY ONLY. A switch out of CW here was a
+        # way round WSJT-X's 20 s stall; the stall was the lock's one-line
+        # answer (see \get_lock_mode), and WSJT-X now sets USB itself.
         if int(target) != hz:
-            link.tune_to(hz, "USB" if to_usb else None)
-        elif to_usb:
-            link.set_mode_everywhere("USB")
+            link.tune_to(hz)
         return RIG_OK
 
     def _leave_cw(self, what):
@@ -478,6 +482,13 @@ class DigitalModes:
         mode = m.mode_of(getattr(m, "tx_vfo", m.rx_vfo))
         if not str(mode).startswith("CW"):
             return False
+        # FIX (2026-12-24): ONCE PER SWITCH. The radio reports USB a moment
+        # after it is asked; a request meanwhile found CW again and said so
+        # again (three warnings at WSJT-X's start).
+        now = time.monotonic()
+        if now - getattr(self, "_usb_asked_at", -1e9) < USB_SWITCH_QUIET_S:
+            return True
+        self._usb_asked_at = now
         console.warn(f"[rigctl] a program {what} in {mode}: digital modes need "
                      f"USB -- switching the radio to USB")
         note = getattr(self.app, "digital_mode_note", None)

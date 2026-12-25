@@ -163,10 +163,11 @@ def _():
     app.model.vfo_a = 10136000
     assert p.handle("f") == "10136000\n"
 
-@case("the lock stays 'not implemented': answered 0, WSJT-X stopped there")
+@case("the lock: get_lock_mode answers 0 then RPRT 0 -- two lines, as Hamlib 4.7 reads it")
 def _():
     _, _, p = protocol()
-    assert p.handle("\\get_lock_mode") == "RPRT -4\n"
+    assert p.handle("\\get_lock_mode") == "0\nRPRT 0\n"
+    assert p.handle("\\set_lock_mode 0") == "RPRT 0\n"
 
 @case("PTT in CW: USB first, the PTT command a moment later, and the operator told")
 def _():
@@ -190,33 +191,26 @@ def _():
     app.advance(rs.MODE_SETTLE_MS + rs.KEEPALIVE_MS)
     assert ("ptt", True) not in app.connection.sent, app.connection.sent
 
-@case("F in CW: USB with the new frequency, and the operator told (WSJT-X stalls in CW before PTT)")
+@case("F in CW: the frequency only -- the program sets the mode itself")
 def _():
     app, _, p = protocol()
     app.model.mode_a = "CWU"
-    told, tuned = [], []
-    app.digital_mode_note = lambda old: told.append(old)
+    tuned = []
     app.connection.tune_to = lambda hz, mode=None: tuned.append((hz, mode))
-    assert p.handle("F 10136000") == "RPRT 0\n"
-    assert tuned == [(10136000, "USB")], tuned
+    p.handle("F 10136000")
+    assert tuned == [(10136000, None)], tuned
+    assert ("mode", "USB") not in app.connection.sent
+
+@case("a switch out of CW is announced once, not again while the radio catches up")
+def _():
+    app, _, p = protocol()
+    app.model.mode_a = "CWU"
+    told = []
+    app.digital_mode_note = lambda old: told.append(old)
+    dm = p.rig
+    assert dm._leave_cw("keyed PTT") and dm._leave_cw("keyed PTT")
     app.advance(0)
     assert told == ["CWU"], told
-
-@case("F in CW to the frequency it is already on: the mode alone goes to USB")
-def _():
-    app, _, p = protocol()
-    app.model.mode_a = "CWL"
-    p.handle("F 14074000")
-    assert app.connection.sent == [("mode", "USB")], app.connection.sent
-
-@case("F in USB: the frequency only, no mode, no note")
-def _():
-    app, _, p = protocol()
-    told, tuned = [], []
-    app.digital_mode_note = lambda old: told.append(old)
-    app.connection.tune_to = lambda hz, mode=None: tuned.append((hz, mode))
-    p.handle("F 10136000"); app.advance(0)
-    assert tuned == [(10136000, None)] and told == [], (tuned, told)
 
 @case("PTT in USB: no mode change, keyed at once")
 def _():
