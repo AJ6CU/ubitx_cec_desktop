@@ -2,34 +2,71 @@
 
 Collected 2026-12-01 to 2026-12-05, from the RC2 tests and from recording and reviewing the videos.
 
-## Already in main (patches 0025, 0026)
-- **Linux help window:** the help opens in a new browser window and the app lowers itself (GNOME on Wayland kept Firefox behind). Still to check on Ubuntu.
-- **Linux menu:** Categories `AudioVideo;Audio;HamRadio;`, so on Raspberry Pi OS the app sits beside Brown under Sound & Video.
+## Plan to finish RC3 (Mark, 2026-12-16)
+1. Items 7 and 8 first — **done and confirmed at the station 2026-12-16** (0039–0041).
+2. Fix or defer the rest of the bugs below — **done 2026-12-16/17** except 1 (Ubuntu), 13 (waits for SDRoxide's release), 14 (last).
+3. ~~Channel import/export (CHIRP CSV)~~ **done 2026-12-17 (0060, 0063), confirmed**; ~~the radio's band table (item 15)~~ **done 2026-12-17 (0064–0066), confirmed at the station.**
+
+**Left for RC3:** item 1 (Linux Scale, on the Ubuntu machine), item 13 (once SDRoxide releases #1068), item 16 (start other programs with the app), then item 14 (help PDF) last — Mark: the PDF waits until the remaining ones are dealt with.
+
+**After RC3 — the hardware, "what is really preventing people from using this: too many cables and complexity" (Mark):**
+- USB hub testing (single cable: hub, USB-TTL, RTL-SDR, sound card inside the radio; `hardware/FT8_SINGLE_USB_PLAN.md`).
+- The Raduino board and the antenna switch board.
+- Free the Pico's analog pins for SWR and power, moving the CW key to a new input.
+
+## Earlier plan (week of 2026-12-07)
+1. ~~**Upstream `u SCANNING`**~~ **Done.** dividebysandwich/sdroxide PR #1068, merged 2026-12-16; waiting for a release.
+2. **sCustomTkinter issues:** review the open issues on AJ6CU/sCustomTkinter and decide which are worth fixing before RC3. Add: `sCTkMessagebox` sets topmost while still withdrawn, so on the Mac it opens behind a main window kept on top (the app works around it, 0062).
+
+## Patches
+**All pushed — main 840d903, 2026-12-17.** Nothing waiting.
+- 0036–0051 — scan, band memory, CW carrier and split, Next/Skip, captions (see git log).
+- 0052 — DEC sets the receiver up only for SDRangel (item 2).
+- 0053 — RIT note keeps up with the digits (item 5).
+- 0054 — help: coarse-and-fine tuning tip (item 9).
+- 0055, 0056 — the decoded line always on screen, "CW Decoding: On/Off"; SDRangel decode width 200.
+- 0057 — CW wide/narrow retrace on the 100 Hz grid; confirmed at the station.
+- 0058 — help: a skimmer click in Brown sets its CW filter to 500 Hz (item 6).
+- 0059 — help: the videos (item 11).
+- 0060 — Channels: import/export as CHIRP CSV (one new set per file or per SDRoxide folder; FM/AM/repeaters/above 30 MHz skipped and counted; CWU↔CW, CWL↔CWR).
+- 0061 — no "keeps sending sh" warning for the memory replies.
+- 0062 — message boxes in front of a main window kept on top (the Delete set "hang").
+- 0063 — the radio's memories export as CHIRP CSV too.
+- Mark's commits: new `hero.png` and `operate.png` (with the CW Decoding line), `channels.png`.
+- 0064 — Bands: the radio's band table read at connect (firmware's fallback rule), used for the band box, band memory, OUT OF BAND, split copy, SDR framing; Setup → Bands… dialog (Region 1/2/3, TX lock on by default, write + read back + restart); forced open on an unconfigured radio. `src/band_table.py`.
+- 0065 — the table read in two 20-byte halves (a 40-byte reply exceeded the reader's 64-byte frame and was dropped).
+- 0066 — TX LOCKED: the radio's own lock test (dial, from ≤ kHz < to, top edge out) shown on the TX panel.
+
+Confirmed at the station 2026-12-17: read, write, restart, lock refusing at 14.350.000 with TX LOCKED shown; Settings Editor count 0 → the app's "not set up" dialog; deleting a band (30 m) by clearing its row.
+
+**uBITX Settings Editor (separate repo), for its final release:** patch `0001-Bands-Region-2-wrote-15-m-as-2145-kHz-12-m-starts-at.patch` on main 7822d0f (RC6), **confirmed by Mark 2026-12-16**.
 
 ## To do
-1. **Linux Scale setting:** a Scale box on the Setup tab, Linux only, with `UBITX_SCALE` still overriding it. Ubuntu at 166 % with legacy-app scaling on reports Xft.dpi 192, so the window came out too big. With that setting off, it's right.
-2. **DEC changes AGC and the filter:** turning DEC on narrows the filter to 250 Hz, turns AGC off and turns the CW peak filter on (`sdr_link._set_decoding`, by design since 2026-09-27). With AGC off, the audio clipped in every DEC recording.
-   - SDRoxide and Brown decode from a tap before AGC and before the peak filter, so the set-up does nothing for them.
-   - Fix: do the set-up only for SDRangel.
-   - Document what DEC changes in the help's lamp section; today it isn't mentioned.
-3. **The 700 Hz CW offset in two places:**
-   - **Log QSO** logs VFO B's dial setting, 14.024700, while TX shows 14.024.000, the transmitted frequency.
-   - **The small "vfo b" figure** shows the dial setting, 14.044.450, while the split TX showed 14.043.750.
-   - Fix: show and log the transmitted frequency everywhere.
-   - Log both sides in split: ADIF `FREQ` is the transmit frequency and `FREQ_RX` the receive frequency. Logging TX in `FREQ` is right; it should be the transmitted carrier, not the dial.
-4. **Split on with a stale VFO B:** turning split on uses VFO B as it was. In one take TX showed 13.999.300, below the 20 m band edge. Warn, or refuse to transmit, when VFO B is out of band or on another band. Consider a simpler default for split.
-5. **RIT label lags:** while turning the dial, "rit +N Hz" updates a beat after the frequency. At rest the two agree. Cosmetic: update both in the same step.
-6. **Clicking a Brown skimmer label:** the filter changed from 250 to 500 Hz. Check whether this comes from Brown or the app, and whether the operator's width should be kept.
-7. **Scan status says "signal S12":** while holding on 40 m FT8, the Channels tab read "scan holding -- signal S12". There is no S12: above S9 it should read "S9+18 dB", the same way the S-meter does.
-8. **Band change doesn't remember where you were:** picking a band always goes to the band's lower edge (`_on_band` sends `BANDS[i][1]`, the start), and the mode resets to LSB/USB or CWL/CWU. Going 20 m → 40 m → 20 m loses your 20 m spot.
-   - Fix: band memory in the app. Whenever the receive frequency is inside a band, remember that frequency and mode for the band (kept in the settings file, so it survives a restart). On a band pick, go to the remembered spot; with none yet, the band edge as now.
-   - The firmware's own band step (`Change_Band`, TS_CMD_BAND) is defined in `ubitx_link.py` but nothing calls it, so the app doesn't use KD8CEC's band handling at all.
-   - Add a line to the help's band-picker section.
-9. **Help: a tuning tip, coarse and fine.** Add to the help's tuning section: leave the app's dial on the hundreds digit for the bigger moves, get close, then fine-tune with the radio's own knob, which always moves the tens digit (10 Hz a step, because connecting sets the radio's step to its finest). From Mark, while recording scene 3.
-10. **CW: which frequency the big numbers show (to decide).** In CW without split, RX shows the dial (14.026.000) and TX shows 700 Hz away (14.025.300, "−700 Hz cw tone"), which looks odd since both are one signal. Most transceivers show one number in CW: the transmitted carrier, which is also the frequency of a station you've tuned to your sidetone pitch. Option: in CW, show the carrier frequency as the main figure on both sides, so they agree without split, and keep the dial setting as small print. Ties in with item 3. From Mark, reviewing the video.
-11. **Help: link the videos.** In the help's introduction, show the videos the way the README does (patches 0032–0034): title-card thumbnails for the demo (https://youtu.be/i3SgWCp2lnM), Arranging Windows (https://youtu.be/q9wRnVbvEuo) and How it works (https://youtu.be/LO7_lAquv5Y), plus the playlist (https://www.youtube.com/playlist?list=PLIH5yDktRyKs). In the help, the links open in a new tab (`target="_blank"`), which GitHub's README can't do. Then rebuild the PDF.
+1. **Linux Scale setting:** a Scale box on the Setup tab, Linux only, with `UBITX_SCALE` still overriding it. Ubuntu at 166 % with legacy-app scaling on reports Xft.dpi 192, so the window came out too big. Needs the Ubuntu machine. (Also still to check there: the Linux help window, 0025.)
+2. ~~DEC changes AGC and the filter~~ **Done (0052, 0055, 0056).**
+3. ~~The 700 Hz CW offset in two places~~ **Done (0042, 0043).**
+4. ~~Split on with a stale VFO B~~ **Done (0042, 0044, 0049);** uses the radio's bands since 0064.
+5. ~~RIT label lags~~ **Done (0053).**
+6. ~~Clicking a Brown skimmer label~~ **Done (0058).** Brown's own choice; no issue opened (Mark).
+7. ~~Scan status says "signal S12"~~ **Done (0039).**
+8. ~~Band change doesn't remember where you were~~ **Done (0040, 0041).**
+9. ~~Help: a tuning tip~~ **Done (0054).**
+10. ~~CW: which frequency the big numbers show~~ **Decided: RX the dial, TX the carrier.**
+11. ~~Help: link the videos~~ **Done (0059).**
+12. ~~CW peak filter on upstream SDRoxide~~ **Done (0038).**
+13. **Help: upstream SDRoxide's scanner.** Once #1068 is in a release, add upstream SDRoxide (PANO included) to the "Don't use the SDR program's own scanner, except Brown's" note, with its minimum version.
+14. **Rebuild the help PDF** — last.
+15. ~~The radio's band table~~ **Done (0064–0066), confirmed.** Notes: the firmware ignores a table with fewer than 5 usable starts (so a 2-band table is impossible); band membership is from ≤ kHz < to on the dial; Region 3 preset is the IARU plan (the Settings Editor's is Japan's).
+16. **Start other programs with the app (added 2026-12-25, Mark).** Auto-start additional applications, such as WSJT-X, when uBITX CEC Desktop starts. For each one: the path to the application, and a switch to leave it running or close it when the app exits.
+
+## After RC3 (noted)
+- CHIRP import straight into the radio's 20 memory slots (today: import as a set, then copy).
+- SDR++ Frequency Manager and Gqrx bookmark formats.
+- Possibly: "my bands" in the app (a subset the band box and warnings follow, on top of the radio's ≥5-band table) — Mark asked how to use only 20 and 40.
 
 ## Not bugs, noted
-- NB has no effect on steady CW carriers, which is correct. The spectrum shows the signal before the receiver's processing.
+- NB has no effect on steady CW carriers, which is correct.
 - On macOS, OBS screen capture stops at the screen saver. Use `caffeinate -d` while recording.
-- GitHub strips `target="_blank"` from README links, so README links always open in the same tab.
+- GitHub strips `target="_blank"` from README links.
+- While connected, the SDR is kept in the uBITX's modes (LSB, USB, CW): for broadcasts, VHF and UHF, use the SDR program on its own (help note in 0050).
+- Brown's skimmer click sets the CW filter (500 Hz) — Brown's design, left alone (item 6).
