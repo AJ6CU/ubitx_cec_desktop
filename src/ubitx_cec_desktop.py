@@ -69,6 +69,7 @@ from channel_sets import ChannelSets, LABEL_MAX as SET_LABEL_MAX
 from serial_ports import list_rig_ports, parse_rig_port, open_rig_port
 from radio_model import RadioModel, LABEL_SLOTS, CHANNEL_SLOTS, s_reading
 from band_memory import BandMemory     # FIX (2026-12-16): RC3 item 8
+import vfo_memory                      # FIX (2026-12-25): RC3 item 17
 from sdr_link import SDR_Link
 from scanner import Scanner
 from rigctl_server import DigitalModes     # FIX (2026-12-18)
@@ -144,6 +145,17 @@ RIG_REPORT_RETRIES = 2
 # waited for before it is called silent -- seen on the station: 17 352 zero
 # bytes, about three seconds, before the first report.
 RIG_ANSWER_MAX_MS = 10000
+# FIX (2026-12-25): VFO A and B kept by the app (RC3 item 17) -- see
+# vfo_memory.py. How long after the radio has answered (and its band table
+# was asked for) the VFOs are put back; how long the borrow and the mode
+# writes are given before the VFOs are noted again; and, for a restart while
+# connected, how many reports mean the radio has booted (it sends 26), how
+# often that is looked at, and how long it is waited for at most.
+VFO_RESTORE_DELAY_MS = 1000
+VFO_RESTORE_SETTLE_MS = 2000
+VFO_RESTART_REPORTS = 20
+VFO_RESTART_POLL_MS = 250
+VFO_RESTART_WAIT_MAX_MS = 10000
 
 # One row of a Setup group, and the controls in it. Fixed so the rows keep
 # the same pitch whatever kind of control they hold.
@@ -1360,6 +1372,10 @@ class UbitxCecDesktop(sCTk):
         # afresh -- it may be another radio (RC3 item 15).
         self._band_read_asked = False
         self._bands_forced = False
+        # FIX (2026-12-25): the VFOs are put back once per connection, and not
+        # noted until then -- the radio's own, as it boots, are not yours.
+        self._vfo_restore_asked = False
+        self._vfos_restored = False
         self.model.band_table = None
         for name in ("band_head", "band_ranges_1", "band_ranges_2"):   # uBITX_Link.BAND_READS
             self.model.eeprom_settings.pop(name, None)
@@ -1449,11 +1465,13 @@ class UbitxCecDesktop(sCTk):
             elif missing:
                 console.warn("[rig] still missing after restarting -- shown as not known")
                 self._read_band_table()
+                self._ask_vfo_restore()     # FIX (2026-12-25): RC3 item 17
             # FIX (2026-12-17): THE RADIO'S BAND TABLE, read once the rig is
             # answering and not being restarted (RC3 item 15) -- after a
             # restart this check runs again and reads it then.
             else:
                 self._read_band_table()
+                self._ask_vfo_restore()     # FIX (2026-12-25): RC3 item 17
             return
         # FIX (2026-11-06): NOT SILENT WHILE IT IS STILL BOOTING. The rig
         # holds its line low as it starts, and took longer than this check's
@@ -1959,6 +1977,7 @@ class UbitxCecDesktop(sCTk):
 
         self._save_geometry()
         self._save_band_memory()    # FIX (2026-12-16): RC3 item 8
+        self._save_vfos()           # FIX (2026-12-25): RC3 item 17
         # FIX (2026-12-18): before the rig's port closes, so a transmission a
         # digital-mode program started is ended with "22 0" rather than left
         # to the radio's 5 s watchdog.
@@ -2734,6 +2753,109 @@ class UbitxCecDesktop(sCTk):
             gv.config.saveConfig()
         except AttributeError:
             pass
+
+    # FIX (2026-12-25): VFO A AND B KEPT BY THE APP (RC3 item 17) -- see
+    # vfo_memory.py. Noted on every redraw (_note_vfos) once they have been
+    # put back, saved with the preferences when the app closes, put back once
+    # the radio has answered at connect (_ask_vfo_restore), and kept across a
+    # restart the app asks for (_restart_rig_keeping_vfos).
+    def _vfos_kept(self):
+        """What the settings file holds, checked; None if nothing usable."""
+        try:
+            stored = (gv.config.config_data.get(self.PREFERENCES_KEY, {})
+                      .get("vfos"))
+        except AttributeError:
+            stored = None
+        return vfo_memory.parse(stored)
+
+    def _note_vfos(self):
+        """
+        Where VFO A and B are now -- only once they have been put back (the
+        radio's own, as it boots, would replace yours), with the rig
+        answering, not while transmitting (in split the VFOs are borrowed),
+        not while the app's scan steps through channels, and not in the
+        middle of a borrow.
+        """
+        s = self.model
+        if self.rig_state != "connected" or s.transmitting:
+            return
+        if not getattr(self, "_vfos_restored", False):
+            return
+        if getattr(getattr(self, "scanner", None), "running", False):
+            return
+        if getattr(getattr(self, "connection", None), "_tx_write_state", None):
+            return
+        spots = vfo_memory.snapshot(s)
+        if spots is not None:
+            self._vfo_now = spots
+
+    def _save_vfos(self):
+        spots = getattr(self, "_vfo_now", None)
+        if spots is None:
+            return
+        try:
+            gv.config.config_data.setdefault(self.PREFERENCES_KEY, {})["vfos"] = spots
+            gv.config.saveConfig()
+        except AttributeError:
+            pass
+
+    def _ask_vfo_restore(self):
+        """Once per connection, a moment after the radio has answered."""
+        if getattr(self, "_vfo_restore_asked", False):
+            return
+        self._vfo_restore_asked = True
+        self.after(VFO_RESTORE_DELAY_MS, lambda: self._restore_vfos(self._vfos_kept()))
+
+    def _restore_vfos(self, spots):
+        """
+        Sends what differs from the radio; noting starts again when the
+        writes have had time to land. Nothing kept (the first run), or the
+        rig not in a state to be tuned, and noting starts at once.
+        """
+        s = self.model
+        sent = False
+        if (spots and self.rig_state == "connected" and self.connection is not None
+                and not s.transmitting and not s.locked
+                and not getattr(getattr(self, "scanner", None), "running", False)):
+            wanted = vfo_memory.differing(spots, s)
+            if wanted:
+                console.debug("rig", f"[rig] VFOs put back: {wanted}")
+                sent = self.connection.restore_vfos(wanted)
+        if sent:
+            self.after(VFO_RESTORE_SETTLE_MS, self._vfos_back)
+        else:
+            self._vfos_back()
+
+    def _vfos_back(self):
+        self._vfos_restored = True
+        self._note_vfos()
+
+    def _restart_rig_keeping_vfos(self):
+        """
+        restart_rig, with VFO A and B as they were put back once the radio
+        has booted again -- on the Pico's flash build the radio would
+        otherwise come back on whatever its flash last held. Before the
+        VFOs have been put back at connect, the kept ones are used.
+        """
+        if self.connection is None:
+            return
+        spots = None
+        if getattr(self, "_vfos_restored", False):
+            spots = vfo_memory.snapshot(self.model)
+        if spots is None:
+            spots = getattr(self, "_vfo_now", None) or self._vfos_kept()
+        self._vfos_restored = False
+        before = self.model.reports
+        self.connection.restart_rig()
+        self._vfos_after_reboot(spots, before, 0)
+
+    def _vfos_after_reboot(self, spots, before, waited):
+        if (self.model.reports - before >= VFO_RESTART_REPORTS
+                or waited >= VFO_RESTART_WAIT_MAX_MS):
+            self.after(VFO_RESTORE_DELAY_MS, lambda: self._restore_vfos(spots))
+            return
+        self.after(VFO_RESTART_POLL_MS,
+                   lambda: self._vfos_after_reboot(spots, before, waited + VFO_RESTART_POLL_MS))
 
     def _note_band_spot(self):
         """
@@ -4882,7 +5004,7 @@ class UbitxCecDesktop(sCTk):
         """
         if self.model.locked or not self.model.cw_pending:
             return
-        self.connection.restart_rig()   # FIX (2026-11-06): the preset again too
+        self._restart_rig_keeping_vfos()   # FIX (2026-12-25): the VFOs kept too
 
     def _build_setup(self, page):
         """
@@ -6513,7 +6635,7 @@ class UbitxCecDesktop(sCTk):
         status = sCTkLabelTertiary(status_line, text="", wraplength=560, justify="left")
         status.pack(side="left")
         restart = sCTkButtonSecondary(status_line, text="Restart rig",
-                                      command=lambda: self.connection.restart_rig())
+                                      command=lambda: self._restart_rig_keeping_vfos())
 
         def to_radio():
             return way.get() in (TO_RADIO, FROM_FACTORY)
@@ -6887,7 +7009,7 @@ class UbitxCecDesktop(sCTk):
         status = sCTkLabelTertiary(status_line, text=" ", wraplength=440, justify="left")
         status.pack(side="left")
         restart = sCTkButtonSecondary(status_line, text="Restart rig",
-                                      command=lambda: self.connection.restart_rig())
+                                      command=lambda: self._restart_rig_keeping_vfos())
         state = {"shown": None, "filled": None, "edited": False, "message": ""}
 
         def entered():
@@ -7080,7 +7202,7 @@ class UbitxCecDesktop(sCTk):
         status = sCTkLabelTertiary(status_line, text="", wraplength=420, justify="left")
         status.pack(side="left")
         restart = sCTkButtonSecondary(status_line, text="Restart rig",
-                                      command=lambda: self.connection.restart_rig())
+                                      command=lambda: self._restart_rig_keeping_vfos())
         state = {"shown": None, "filled": False}
 
         def rig_values():
@@ -7489,6 +7611,7 @@ class UbitxCecDesktop(sCTk):
         self._show_log_button()  # FIX (2026-11-10): greyed while logging is off
         self._show_cw()          # FIX (2026-11-06): the keyer, as reported
         self._note_band_spot()   # FIX (2026-12-16): band memory, RC3 item 8
+        self._note_vfos()        # FIX (2026-12-25): VFO A and B, RC3 item 17
         self._keep_split_modes() # FIX (2026-12-16): one mode on both VFOs in split
         self._show_front_end()   # FIX (2026-11-10): ATT and IFS, as reported
         self._show_callsign()    # FIX (2026-11-06): the rig's callsign

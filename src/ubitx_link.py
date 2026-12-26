@@ -2680,6 +2680,38 @@ class uBITX_Link:
         self._begin_borrowed_write(m.frequency(other), mode=m.mode_of(m.active))
         return True
 
+    def restore_vfos(self, wanted):
+        """
+        FIX (2026-12-25): PUTS VFO A AND B BACK (RC3 item 17) -- `wanted` is
+        {"a": (hz, mode), "b": (hz, mode)}, either left out if the radio
+        already holds it (vfo_memory.differing).
+
+        THE OTHER VFO FIRST, through the borrow -- the firmware writes only
+        to the primary one -- and the active one once the slot is handed
+        back. The other way round, tune_to's mode (sent a settle later) could
+        land while the borrow has the other VFO primary. If a borrow is
+        already running, only the active VFO is put back. False if nothing
+        was sent.
+        """
+        m = self._model
+        active = m.active
+        other = "b" if active == "a" else "a"
+        mine = wanted.get(active)
+        theirs = wanted.get(other)
+
+        def active_back():
+            if mine is not None:
+                self.tune_to(mine[0], mine[1])
+
+        if theirs is not None and not self._tx_write_state:
+            self._tx_write_then = active_back
+            self._begin_borrowed_write(theirs[0], mode=theirs[1])
+            return True
+        if mine is None:
+            return False
+        active_back()
+        return True
+
     def exchange_vfos(self):
         """
         FIX (2026-11-08): EXCHANGES A AND B -- frequency and mode -- as an SDR's

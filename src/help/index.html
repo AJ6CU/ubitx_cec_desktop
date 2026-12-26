@@ -1277,6 +1277,9 @@ then restart the computer.</li>
   <tr><td><span class="ui">Log QSO</span></td><td>Log a contact (<span class="ui">Setup → Logbook &amp; more</span> says where).</td></tr>
 </table>
 
+<!-- FIX (2026-12-25): VFO A and B kept by the app, RC3 item 17 -->
+<p><b>Your VFOs are kept between sessions.</b> When you close uBITX CEC Desktop it saves VFO A and B, frequency and mode, and the next time it connects it puts them back on the radio. They're also kept when uBITX CEC Desktop restarts the radio, such as with <span class="ui">Restart rig</span>. RIT isn't kept: a VFO with RIT on comes back at the frequency where you switched RIT on. If you tune the radio on its own while uBITX CEC Desktop isn't running, the saved VFOs replace those changes the next time it connects.</p>
+
 <h4>RIT and VFOs</h4>
 <ul>
   <li>RIT off drops the offset, and RIT on always starts at +0.</li>

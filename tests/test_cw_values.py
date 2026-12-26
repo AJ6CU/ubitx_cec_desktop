@@ -218,6 +218,8 @@ def tab(rig_state="connected", **model):
     base = dict(cw_tone=600, cw_tone_reported=False, cw_key_type=None, cw_wpm=None,
                 cw_delay_tx_ms=None, cw_delay_rx_ms=None, cw_pending={}, cw_write_failed=None, locked=False)
     base.update(model); w.model = types.SimpleNamespace(**base)
+    # FIX (2026-12-25): the restart keeps the VFOs (RC3 item 17) -- the same reboot
+    w._restart_rig_keeping_vfos = lambda: w.connection.restart_rig()
     ns = {"uBITX_Link": types.SimpleNamespace(**lconsts)}
     for name, node in tab_methods.items():
         exec(textwrap.dedent(ast.get_source_segment(asrc, node)), ns)

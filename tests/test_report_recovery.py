@@ -31,6 +31,7 @@ def app(missing_each_time, transmitting=False):
         reboot_ubitx=lambda: log.append("reboot"))
     w.after = lambda ms, f: later.append(f)
     w._read_band_table = lambda: None      # FIX (2026-12-17): RC3 item 15
+    w._ask_vfo_restore = lambda: None      # FIX (2026-12-25): RC3 item 17
     ns = dict(consts, print=lambda *a, **k: None, console=__import__("types").SimpleNamespace(debug=lambda *a, **k: None, warn=lambda *a, **k: None, warn_burst=lambda *a, **k: None, on=lambda t: False))
     exec(textwrap.dedent(ast.get_source_segment(src, fn)), ns)
     w._check_rig_answered = types.MethodType(ns["_check_rig_answered"], w)
