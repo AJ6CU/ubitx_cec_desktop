@@ -676,6 +676,9 @@ class SDR_Link:
         # FIX (2026-12-23): the SDR's gain down while the rig transmits -- see
         # _quiet_on_transmit.
         self._quiet_on_transmit()
+        # FIX (2026-12-25): the calibration has the SDR -- see begin_calibration.
+        if getattr(self, "_calibrating", False):
+            return
 
         # FIX (2026-11-08): note a change of the receive VFO, from wherever --
         # see VFO_RIT_QUIET_SECONDS.
@@ -766,6 +769,8 @@ class SDR_Link:
         Sent to the rig as a receive frequency. Recorded as sent first, so
         that when the rig confirms it and follow() runs, it is not sent back.
         """
+        if getattr(self, "_calibrating", False):     # FIX (2026-12-25): RC3 item 18
+            return
         hz = int(hz)
         # FIX (2026-12-15): A STEP OF THE SDR'S OWN SCANNER, not the operator
         # tuning -- see _from_sdr_scanning. Not asked of the rig, and
@@ -855,6 +860,8 @@ class SDR_Link:
         Tuning the rig during a scan still reaches the SDR (follow), which
         stops the scan in Brown: the operator took over.
         """
+        if getattr(self, "_calibrating", False):     # FIX (2026-12-25): RC3 item 18
+            return
         console.debug("sdr", f"[sdr] {self.profile.name}'s scan "
                              f"{'started -- the rig stays put' if on else 'stopped'}")
         if on:
@@ -908,6 +915,8 @@ class SDR_Link:
         choice. Now SDR++ can be left in AM to listen while the rig keeps
         its own mode.
         """
+        if getattr(self, "_calibrating", False):     # FIX (2026-12-25): RC3 item 18
+            return
         sdr_mode = str(sdr_mode).upper()
         # FIX (2026-12-15): a MEM scan in the SDR sets each channel's mode.
         # Not the operator's: left alone, like its frequency -- see
@@ -950,6 +959,8 @@ class SDR_Link:
 
     def _from_sdr_filter(self, width_hz):
         """The filter was widened or narrowed in SDR++ itself."""
+        if getattr(self, "_calibrating", False):     # FIX (2026-12-25): RC3 item 18
+            return
         self._set_model_filter(width_hz)
 
     # ------------------------------------------------------------------
@@ -1036,6 +1047,8 @@ class SDR_Link:
         -- after any toggle already asked for -- is not the one wanted, so a
         quick on-then-off in the SDR does not leave the rig inverted.
         """
+        if getattr(self, "_calibrating", False):     # FIX (2026-12-25): RC3 item 18
+            return
         offset = int(offset)
         # FIX (2026-11-08): not just after a VFO switch -- the SDR's RIT is
         # still its old VFO's (VFO_RIT_QUIET_SECONDS). The rig's is sent back.
@@ -1139,6 +1152,8 @@ class SDR_Link:
         switches and reports it, and _follow_vfos then has nothing to do.
         Not while transmitting -- the SDR is put back at once.
         """
+        if getattr(self, "_calibrating", False):     # FIX (2026-12-25): RC3 item 18
+            return
         m = self._model
         if which == m.rx_vfo:
             self._sent_vfo = which
@@ -1164,6 +1179,8 @@ class SDR_Link:
         the rig's RIT belongs to one VFO's contents -- and then the SDR is put
         back to the rig's VFOs instead.
         """
+        if getattr(self, "_calibrating", False):     # FIX (2026-12-25): RC3 item 18
+            return
         m = self._model
         self._vfo_switch_at = monotonic()
         if m.transmitting or m.locked:     # FIX (2026-11-09): RIT now goes with it
@@ -1203,6 +1220,8 @@ class SDR_Link:
 
     def _from_sdr_split(self, on, *args):
         """Split turned on or off in the SDR. Asked of the rig, which leads."""
+        if getattr(self, "_calibrating", False):     # FIX (2026-12-25): RC3 item 18
+            return
         m = self._model
         on = bool(on)
         if self._split_asked is not None and self._split_asked[0] == on:
@@ -2020,6 +2039,55 @@ class SDR_Link:
     # ------------------------------------------------------------------
     # Filter
     # ------------------------------------------------------------------
+    # FIX (2026-12-25): CALIBRATION (RC3 item 18) -- see calibration.py. The
+    # calibration tunes the SDR itself, in steps, while the radio transmits:
+    # the SDR must not follow the radio meanwhile, nor the radio the SDR (each
+    # step would QSY the radio). Everything from the SDR is ignored until
+    # end_calibration, which sends the radio's frequency, mode and the filter
+    # width there was back to it.
+    CALIBRATION_FILTER_HZ = 500
+
+    def begin_calibration(self):
+        """False if this SDR can't be used: not connected, or no signal level."""
+        if not self.connected or SIGNAL not in self.capabilities:
+            return False
+        self._calibrating = True
+        self._cal_width = (self.controller.filter_width
+                           if FILTER in self.capabilities else None)
+        return True
+
+    def calibration_mode(self, sideband):
+        """The SDR in USB or LSB, narrow where it takes a width."""
+        sdr_mode = self.profile.to_sdr.get(sideband, sideband)
+        width = self.CALIBRATION_FILTER_HZ if FILTER in self.capabilities else 0
+        self.controller.set_mode(sdr_mode, width)
+
+    def calibration_tune(self, hz):
+        self.controller.set_frequency(int(hz))
+
+    def calibration_level(self):
+        """The signal read fresh, or None where there is no real reading."""
+        try:
+            level = self.controller.get_level("STRENGTH")
+        except Exception:
+            return None
+        if level is None or level <= self.NO_READING_DBFS:
+            return None
+        return level
+
+    def end_calibration(self):
+        if not getattr(self, "_calibrating", False):
+            return
+        self._calibrating = False
+        self._sent_hz = None
+        self._sent_mode = None
+        if not self.connected:
+            return
+        self.follow()
+        width = getattr(self, "_cal_width", None)
+        if width and FILTER in self.capabilities:
+            self.set_filter(width)
+
     def set_filter(self, width_hz):
         """
         Sets SDR++'s receive filter width.

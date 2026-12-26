@@ -70,13 +70,14 @@ from serial_ports import list_rig_ports, parse_rig_port, open_rig_port
 from radio_model import RadioModel, LABEL_SLOTS, CHANNEL_SLOTS, s_reading
 from band_memory import BandMemory     # FIX (2026-12-16): RC3 item 8
 import vfo_memory                      # FIX (2026-12-25): RC3 item 17
+import calibration                     # FIX (2026-12-25): RC3 item 18
 from sdr_link import SDR_Link
 from scanner import Scanner
 from rigctl_server import DigitalModes     # FIX (2026-12-18)
 import sdr_programs
 import sdr_controls
 from app_paths import config_path, shown as shown_path
-from sdr_programs import profile_for, choices as sdr_choices, MUTE
+from sdr_programs import profile_for, choices as sdr_choices, MUTE, SIGNAL
 from ubitx_link import uBITX_Link, MCU_COMMAND_HEADROOM, MCU_COMMAND_HEADROOM_MAX
 import ubitx_link            # FIX (2026-11-06): its adjustable timings
 from resize_freeze import ResizeFreeze   # FIX (2026-11-12): live resizing
@@ -156,6 +157,15 @@ VFO_RESTORE_SETTLE_MS = 2000
 VFO_RESTART_REPORTS = 20
 VFO_RESTART_POLL_MS = 250
 VFO_RESTART_WAIT_MAX_MS = 10000
+# FIX (2026-12-25): the calibration with the SDR (RC3 item 18) -- how long the
+# radio's calibration is waited for when read, a write for its
+# acknowledgement, a restart for the VFOs to be back, and how often each is
+# looked at; and the pause after a mode change before keying.
+CAL_READ_WAIT_MS = 4000
+CAL_WRITE_WAIT_MS = 4000
+CAL_RESTART_WAIT_MS = 20000
+CAL_POLL_MS = 200
+CAL_MODE_SETTLE_MS = 600
 
 # One row of a Setup group, and the controls in it. Fixed so the rows keep
 # the same pitch whatever kind of control they hold.
@@ -1978,6 +1988,9 @@ class UbitxCecDesktop(sCTk):
         self._save_geometry()
         self._save_band_memory()    # FIX (2026-12-16): RC3 item 8
         self._save_vfos()           # FIX (2026-12-25): RC3 item 17
+        # FIX (2026-12-25): a calibration running is stopped, the radio unkeyed.
+        if getattr(self, "_calibration", None) is not None:
+            self._calibration.cancel()
         # FIX (2026-12-18): before the rig's port closes, so a transmission a
         # digital-mode program started is ended with "22 0" rather than left
         # to the radio's 5 s watchdog.
@@ -5146,6 +5159,7 @@ class UbitxCecDesktop(sCTk):
                  ("EEPROM settings…", self._rig_eeprom_settings),
                  ("Machine settings…", self._machine_settings),
                  ("Backup and restore…", self._eeprom_backup),
+                 ("Calibrate with SDR…", self._calibrate_dialog),   # FIX (2026-12-25): RC3 item 18
                  ("SDR settings…", self._sdr_advanced),
                  ("About…", self._about))
         line = None
@@ -6561,6 +6575,268 @@ class UbitxCecDesktop(sCTk):
             win.attributes("-topmost", True)
         except Exception:
             pass
+
+
+    # FIX (2026-12-25): THE MASTER CALIBRATION, MEASURED WITH THE SDR (RC3
+    # item 18) -- see calibration.py. A window of its own, like the others
+    # that write into the radio: it explains, asks for the dummy load to be
+    # confirmed, runs, and offers the old value back.
+    def _calibration_problem(self):
+        """Why the calibration can't start now, or None."""
+        s = self.model
+        if self.rig_state != "connected" or self.connection is None:
+            return "The radio isn't connected."
+        sdr = getattr(self, "sdr", None)
+        if sdr is None or not sdr.connected:
+            return "No SDR is connected. The calibration measures the radio with it."
+        if SIGNAL not in sdr.capabilities:
+            return (f"{sdr.profile.name} doesn't report a signal level, which the "
+                    f"calibration measures with.")
+        if s.transmitting or getattr(self.digital, "_ptt_on", False):
+            return "The radio is transmitting."
+        if s.split:
+            return "Turn split off first."
+        if s.rit:
+            return "Turn RIT off first."
+        if s.locked:
+            return "The radio is locked."
+        if getattr(getattr(self, "scanner", None), "running", False):
+            return "Stop the scan first."
+        if s.band_name() is None:
+            return "Tune the radio into a ham band first: it won't transmit outside them."
+        return None
+
+    def _calibration_io(self, dialog):
+        """What calibration.MasterCalibration drives -- see its docstring."""
+        app = self
+
+        class IO:
+            after = staticmethod(self.after)
+            dial_hz = staticmethod(lambda: app.model.frequency(app.model.rx_vfo))
+            key = staticmethod(lambda on: app.connection.set_digital_ptt(on))
+            sdr_mode = staticmethod(lambda side: app.sdr.calibration_mode(side))
+            sdr_tune = staticmethod(lambda hz: app.sdr.calibration_tune(hz))
+            read_level = staticmethod(lambda: app.sdr.calibration_level())
+            write_cal = staticmethod(lambda value, then: app._write_calibration(value, then))
+            progress = staticmethod(lambda text: dialog["status"](text))
+            finish = staticmethod(lambda result: app._calibration_done(dialog, result))
+        return IO
+
+    def _write_calibration(self, value, then):
+        """
+        The master calibration into the radio's EEPROM, then a restart (the
+        firmware reads it as it boots) with the VFOs kept; then(True) once
+        the radio is back, then(False) if the write wasn't acknowledged.
+        """
+        try:
+            self.connection.set_stored("master_cal", int(value))
+        except (ValueError, AttributeError) as err:
+            console.warn(f"[cal] {err}")
+            self.after(0, lambda: then(False))
+            return
+        console.debug("rig", f"[cal] master calibration {value} written")
+
+        def written(waited):
+            if self.model.settings_pending.get("master_cal") == int(value):
+                self._restart_rig_keeping_vfos()
+                self.after(CAL_POLL_MS, lambda: back(CAL_POLL_MS))
+            elif waited >= CAL_WRITE_WAIT_MS:
+                then(False)
+            else:
+                self.after(CAL_POLL_MS, lambda: written(waited + CAL_POLL_MS))
+
+        def back(waited):
+            if getattr(self, "_vfos_restored", False) or waited >= CAL_RESTART_WAIT_MS:
+                self.model.eeprom_settings["master_cal"] = int(value)
+                then(True)
+            else:
+                self.after(CAL_POLL_MS, lambda: back(waited + CAL_POLL_MS))
+        written(0)
+
+    def _calibration_read(self, then):
+        """The radio's master calibration, read if it hasn't been; then(None)
+        if it doesn't come."""
+        known = self.model.eeprom_settings.get("master_cal")
+        if known is not None:
+            then(int(known))
+            return
+        self.connection.read_settings(("master_cal",))
+
+        def wait(waited):
+            known = self.model.eeprom_settings.get("master_cal")
+            if known is not None:
+                then(int(known))
+            elif waited >= CAL_READ_WAIT_MS:
+                then(None)
+            else:
+                self.after(CAL_POLL_MS, lambda: wait(waited + CAL_POLL_MS))
+        wait(0)
+
+    def _calibration_start(self, dialog):
+        problem = self._calibration_problem()
+        if problem:
+            dialog["status"](problem)
+            return
+        dialog["running"](True)
+        dialog["status"]("Reading the radio's master calibration…")
+
+        def got(cal):
+            if cal is None:
+                dialog["running"](False)
+                dialog["status"]("The radio didn't send its master calibration. Try again.")
+                return
+            problem = self._calibration_problem()
+            if problem or not self.sdr.begin_calibration():
+                dialog["running"](False)
+                dialog["status"](problem or "The SDR can't be used for this.")
+                return
+            s = self.model
+            self._cal_old_mode = s.mode_of(s.rx_vfo)
+            if self._cal_old_mode != "USB":
+                self.connection.set_mode_everywhere("USB")
+            self._calibration = calibration.MasterCalibration(self._calibration_io(dialog), cal)
+            self.after(CAL_MODE_SETTLE_MS, self._calibration.start)
+        self._calibration_read(got)
+
+    def _calibration_done(self, dialog, result):
+        self._calibration = None
+        try:
+            self.sdr.end_calibration()
+        except Exception as err:
+            console.warn(f"[cal] the SDR back: {err}")
+        old_mode = getattr(self, "_cal_old_mode", None)
+        if old_mode and old_mode != "USB" and self.connection is not None:
+            self.after(CAL_MODE_SETTLE_MS,
+                       lambda: self.connection.set_mode_everywhere(old_mode))
+        self._cal_old_mode = None
+        console.debug("rig", f"[cal] {result}")
+        dialog["running"](False)
+        dialog["result"](result)
+
+    @staticmethod
+    def _calibration_text(result):
+        """What the window says at the end."""
+        old, new = result.get("old_cal"), result.get("new_cal")
+        errors = result.get("errors") or []
+        dial = result.get("dial_hz")
+        lines = []
+        if errors and dial:
+            first = errors[0]
+            lines.append(f"The carrier was {first:+.0f} Hz from the dial at "
+                         f"{dial / 1e6:.6f} MHz ({first / dial * 1e6:+.2f} ppm).")
+        if result.get("ok"):
+            if new == old:
+                lines.append("That's within the measurement's accuracy: nothing was changed.")
+            else:
+                lines.append(f"Now {errors[-1]:+.0f} Hz. Master calibration {old} → {new}, "
+                             f"saved in the radio.")
+        else:
+            lines.append(f"Stopped: {result.get('problem')}.")
+            if "no carrier" in str(result.get("problem")):
+                lines.append("Check the dummy load, that the radio really transmits, and "
+                             "that the SDR hears it through the T/R switch.")
+            if new != old:
+                lines.append(f"The master calibration is now {new} (it was {old}).")
+        return "\n".join(lines)
+
+    def _calibrate_dialog(self):
+        """The window for the calibration with the SDR. One at a time."""
+        old = getattr(self, "_cal_window", None)
+        try:
+            if old is not None and old.winfo_exists():
+                old.lift()
+                return
+        except Exception:
+            pass
+        win = sCTkToplevel(self)
+        self._cal_window = win
+        win.title("Calibrate with the SDR")
+        self._over_app(win, 560, 470)
+        body = sCTkFrame(win, fg_color="transparent", border_width=0)
+        body.pack(fill="both", expand=True, padx=16, pady=14)
+        sCTkLabelSecondary(
+            body, wraplength=520, justify="left",
+            text=("uBITX CEC Desktop transmits in USB with no audio, so only the "
+                  "radio's leftover carrier goes out, and finds where it lands with "
+                  "the SDR. It then corrects the radio's master calibration, restarts "
+                  "the radio and measures again.\n\n"
+                  "Before you start:\n"
+                  "  •  Connect a dummy load to the radio.\n"
+                  "  •  Make sure the SDR is protected on transmit (a T/R switch or "
+                  "protector): it measures the radio through it.\n"
+                  "  •  Tune to a frequency in a band. Each measurement keys the radio "
+                  "for about 15 to 40 seconds.\n\n"
+                  "The SDR is the reference. One with a TCXO (RSPdx, Airspy HF+) is "
+                  "accurate to a few hertz on HF.")
+        ).pack(anchor="w")
+        confirmed = tk.BooleanVar(value=False)
+        line = sCTkFrame(body, fg_color="transparent", border_width=0)
+        line.pack(anchor="w", pady=(12, 0))
+        box = sCTkCheckBox(line, text="A dummy load is connected", variable=confirmed)
+        box.pack(side="left")
+        status = sCTkLabelTertiary(body, text="", wraplength=520, justify="left")
+        status.pack(anchor="w", pady=(10, 0))
+        buttons = sCTkFrame(body, fg_color="transparent", border_width=0)
+        buttons.pack(fill="x", side="bottom", pady=(12, 0))
+        state = {"result": None}
+
+        def say(text):
+            try:
+                status.configure(text=text)
+            except Exception:
+                pass
+
+        def running(on):
+            try:
+                start.configure(text="Stop" if on else "Start")
+                box.configure(state="disabled" if on else "normal")
+                undo.pack_forget()
+            except Exception:
+                pass
+
+        def result(r):
+            state["result"] = r
+            say(self._calibration_text(r))
+            if r.get("new_cal") != r.get("old_cal"):
+                try:
+                    undo.pack(side="left")
+                except Exception:
+                    pass
+
+        dialog = {"status": say, "running": running, "result": result}
+
+        def start_or_stop():
+            if getattr(self, "_calibration", None) is not None:
+                self._calibration.cancel()
+                return
+            if not confirmed.get():
+                say("Tick the box once a dummy load is connected.")
+                return
+            self._calibration_start(dialog)
+
+        def put_back():
+            r = state["result"] or {}
+            if r.get("old_cal") is None or getattr(self, "_calibration", None) is not None:
+                return
+            undo.pack_forget()
+            say(f"Putting master calibration {r['old_cal']} back and restarting the radio…")
+
+            def back(ok):
+                say(f"Master calibration {r['old_cal']} is back." if ok else
+                    "The radio didn't take the old value. Try again.")
+            self._write_calibration(r["old_cal"], back)
+
+        def close():
+            if getattr(self, "_calibration", None) is not None:
+                self._calibration.cancel()
+            win.destroy()
+
+        start = sCTkButtonPrimary(buttons, text="Start", width=90, command=start_or_stop)
+        start.pack(side="right")
+        sCTkButtonSecondary(buttons, text="Close", width=80, command=close).pack(side="right", padx=(0, 8))
+        undo = sCTkButtonSecondary(buttons, text="Put the old value back", width=180,
+                                   command=put_back)
+        win.protocol("WM_DELETE_WINDOW", close)
 
     def _eeprom_backup(self):
         """

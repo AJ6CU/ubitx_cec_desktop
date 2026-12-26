@@ -7,7 +7,7 @@ Collected 2026-12-01 to 2026-12-05, from the RC2 tests and from recording and re
 2. Fix or defer the rest of the bugs below — **done 2026-12-16/17** except 1 (Ubuntu), 13 (waits for SDRoxide's release), 14 (last).
 3. ~~Channel import/export (CHIRP CSV)~~ **done 2026-12-17 (0060, 0063), confirmed**; ~~the radio's band table (item 15)~~ **done 2026-12-17 (0064–0066), confirmed at the station.**
 
-**Left for RC3:** item 1 (Linux Scale, on the Ubuntu machine), item 13 (once SDRoxide releases #1068), item 16 (start other programs with the app), then item 14 (help PDF) last — Mark: the PDF waits until the remaining ones are dealt with.
+**Left for RC3:** item 1 (Linux Scale, on the Ubuntu machine), item 13 (once SDRoxide releases #1068), item 16 (start other programs with the app), item 18 (calibrate with the SDR: the BFO still to do), then item 14 (help PDF) last — Mark: the PDF waits until the remaining ones are dealt with.
 
 **After RC3 — the hardware, "what is really preventing people from using this: too many cables and complexity" (Mark):**
 - USB hub testing (single cable: hub, USB-TTL, RTL-SDR, sound card inside the radio; `hardware/FT8_SINGLE_USB_PLAN.md`).
@@ -59,6 +59,7 @@ Confirmed at the station 2026-12-17: read, write, restart, lock refusing at 14.3
 15. ~~The radio's band table~~ **Done (0064–0066), confirmed.** Notes: the firmware ignores a table with fewer than 5 usable starts (so a 2-band table is impossible); band membership is from ≤ kHz < to on the dial; Region 3 preset is the IARU plan (the Settings Editor's is Japan's).
 16. **Start other programs with the app (added 2026-12-25, Mark).** Auto-start additional applications, such as WSJT-X, when uBITX CEC Desktop starts. For each one: the path to the application, and a switch to leave it running or close it when the app exits.
 17. ~~Remember and restore VFO A/B (added 2026-12-25, Mark).~~ **Done (0020), to be tested on the station.** Also kept across a restart the app asks for (Restart rig, the CW restart). Save VFO A and B (frequency and mode) in the settings file when the app exits, and send them to the radio after connecting (the app restarts the radio at connect, and the Pico firmware will no longer save them by default — see `hardware/HARDWARE_HANDOFF.md`, step 7). Next to the band memory the app already keeps.
+18. **Calibrate with the SDR (added 2026-12-25, Mark).** Master calibration **done (0021), to be tested on the station:** USB with no audio (the leftover carrier, on the dial whatever the BFO), the SDR's SSB passband swept in USB and LSB to place it, the calibration written and the radio restarted, measured again. Next: the SSB BFO, which needs audio out of the app (tones into the radio) — a new dependency to decide on.
 
 ## After RC3 (noted)
 - CHIRP import straight into the radio's 20 memory slots (today: import as a set, then copy).

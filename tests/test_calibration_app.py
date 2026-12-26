@@ -1,0 +1,236 @@
+"""
+The calibration with the SDR in the app (RC3 item 18): the SDR link held off
+the radio while the calibration tunes it, and the window's glue -- when it
+may start, the write-and-restart, what it says at the end. Lifted with ast
+and run on fakes (the modules need tkinter and a serial port to import).
+
+    cd src; python3 ../tests/test_calibration_app.py .
+"""
+import sys, ast, textwrap
+from types import SimpleNamespace
+sys.path.insert(0, '.')
+
+out = []
+def case(name):
+    def wrap(fn):
+        try: fn(); out.append(f"PASS  {name}")
+        except AssertionError as e: out.append(f"FAIL  {name}: {e}")
+        except Exception as e: out.append(f"FAIL  {name}: {type(e).__name__}: {e}")
+    return wrap
+
+def lift(path, cls_name, names, ns):
+    src = open(path).read()
+    tree = ast.parse(src)
+    cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == cls_name)
+    found = {n.name: n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name in names}
+    missing = set(names) - set(found)
+    assert not missing, f"missing {missing}"
+    for name, node in found.items():
+        exec(textwrap.dedent(ast.get_source_segment(src, node)), ns)
+    return {n: ns[n] for n in names}
+
+def consts(path, names):
+    ns = {}
+    for line in open(path):
+        for n in names:
+            if line.startswith(n + " ="):
+                exec(line, ns)
+    return ns
+
+quiet = SimpleNamespace(warn=lambda *a, **k: None, debug=lambda *a, **k: None)
+
+# --- the SDR link -------------------------------------------------------------
+SDR_NAMES = ("begin_calibration", "calibration_mode", "calibration_tune",
+             "calibration_level", "end_calibration", "_from_sdr_frequency",
+             "_from_sdr_mode", "_from_sdr_vfo", "_from_sdr_split", "follow")
+
+def sdr(caps=("signal", "filter"), level=-40.0):
+    ns = {"console": quiet, "SIGNAL": "signal", "FILTER": "filter"}
+    try:
+        fns = lift("sdr_link.py", "SDR_Link", SDR_NAMES, ns)
+    except AssertionError as e:
+        raise AssertionError(str(e))
+    L = type("L", (), dict(fns, CALIBRATION_FILTER_HZ=500, NO_READING_DBFS=-190.0))
+    l = L()
+    l.connected = True
+    l.capabilities = set(caps)
+    l.calls = []
+    l.profile = SimpleNamespace(to_sdr={"USB": "USB", "LSB": "LSB"})
+    l.controller = SimpleNamespace(
+        filter_width=2400,
+        set_mode=lambda m, w=0: l.calls.append(("mode", m, w)),
+        set_frequency=lambda hz, band=None: l.calls.append(("freq", hz)),
+        get_level=lambda name: level)
+    l.set_filter = lambda w: l.calls.append(("filter", w))
+    l._quiet_on_transmit = lambda: l.calls.append(("quiet",))
+    l.followed = []
+    return l
+
+@case("sdr: begin refuses an SDR without a signal level, or not connected")
+def _():
+    assert sdr(caps=("filter",)).begin_calibration() is False
+    l = sdr(); l.connected = False
+    assert l.begin_calibration() is False
+
+@case("sdr: narrow in USB/LSB where it takes a width; tune; read")
+def _():
+    l = sdr()
+    assert l.begin_calibration() is True
+    l.calibration_mode("LSB"); l.calibration_tune(14_199_000.4)
+    assert l.calls == [("mode", "LSB", 500), ("freq", 14_199_000)], l.calls
+    assert l.calibration_level() == -40.0
+    l2 = sdr(caps=("signal",)); l2.begin_calibration(); l2.calibration_mode("USB")
+    assert l2.calls == [("mode", "USB", 0)], l2.calls
+
+@case("sdr: no real reading (-200) is None")
+def _():
+    l = sdr(level=-200.0); l.begin_calibration()
+    assert l.calibration_level() is None
+
+@case("sdr: while calibrating, nothing from the SDR reaches the radio")
+def _():
+    l = sdr(); l.begin_calibration()
+    l._model = SimpleNamespace()              # anything touched would raise
+    for fn, args in ((l._from_sdr_frequency, (14_100_000,)), (l._from_sdr_mode, ("USB",)),
+                     (l._from_sdr_vfo, ("b",)), (l._from_sdr_split, (True,))):
+        assert fn(*args) is None
+
+@case("sdr: while calibrating, follow only quiets the gain on transmit")
+def _():
+    l = sdr(); l.begin_calibration()
+    l._model = SimpleNamespace()              # follow would read the model past the guard
+    l.follow()
+    assert l.calls == [("quiet",)], l.calls
+
+@case("sdr: end gives the SDR back -- the radio's state sent again, the width restored")
+def _():
+    l = sdr(); l.begin_calibration()
+    l._sent_hz, l._sent_mode = 14_199_000, "LSB"
+    l.follow = lambda: l.calls.append(("follow", l._sent_hz, l._sent_mode))
+    l.end_calibration()
+    assert l.calls == [("follow", None, None), ("filter", 2400)], l.calls
+    l.end_calibration()                       # twice: nothing more
+    assert len(l.calls) == 2
+
+# --- the window's glue ----------------------------------------------------------
+APP = "ubitx_cec_desktop.py"
+C = consts(APP, ["CAL_READ_WAIT_MS", "CAL_WRITE_WAIT_MS", "CAL_RESTART_WAIT_MS",
+                 "CAL_POLL_MS", "CAL_MODE_SETTLE_MS"])
+APP_NAMES = ("_calibration_problem", "_write_calibration", "_calibration_read",
+             "_calibration_text")
+
+def app(**model):
+    ns = dict(C, console=quiet, SIGNAL="signal")
+    fns = lift(APP, "UbitxCecDesktop", APP_NAMES, ns)
+    W = type("W", (), {k: v for k, v in fns.items() if k != "_calibration_text"})
+    W._calibration_text = staticmethod(fns["_calibration_text"].__func__
+                                       if hasattr(fns["_calibration_text"], "__func__")
+                                       else fns["_calibration_text"])
+    w = W()
+    base = dict(transmitting=False, split=False, rit=False, locked=False, band="20 m",
+                eeprom_settings={}, settings_pending={})
+    base.update(model)
+    band = base.pop("band")
+    w.model = SimpleNamespace(**base)
+    w.model.band_name = lambda which=None: band
+    w.rig_state = "connected"
+    w.timers = []
+    w.after = lambda ms, fn: w.timers.append(fn)
+    w.sdr = SimpleNamespace(connected=True, capabilities={"signal"},
+                            profile=SimpleNamespace(name="SDR++"))
+    w.digital = SimpleNamespace(_ptt_on=False)
+    w.scanner = SimpleNamespace(running=False)
+    w.restarts = 0
+    w.stored = []
+    def set_stored(name, value):
+        w.stored.append((name, value))
+        if getattr(w, "acks", True):
+            w.model.settings_pending[name] = value
+    w.connection = SimpleNamespace(set_stored=set_stored,
+                                   read_settings=lambda names: w.timers.append(
+                                       lambda: w.model.eeprom_settings.update(master_cal=-1234)))
+    def restart():
+        w.restarts += 1
+        w._vfos_restored = True
+    w._restart_rig_keeping_vfos = restart
+    return w
+
+def run(w, limit=500):
+    n = 0
+    while w.timers and n < limit:
+        w.timers.pop(0)(); n += 1
+
+@case("app: may start only with the radio and an SDR with a signal level, idle and in band")
+def _():
+    assert app()._calibration_problem() is None
+    for change, words in ((lambda w: setattr(w, "rig_state", "silent"), "radio isn't connected"),
+                          (lambda w: setattr(w.sdr, "connected", False), "No SDR"),
+                          (lambda w: setattr(w.sdr, "capabilities", set()), "signal level"),
+                          (lambda w: setattr(w.model, "transmitting", True), "transmitting"),
+                          (lambda w: setattr(w.digital, "_ptt_on", True), "transmitting"),
+                          (lambda w: setattr(w.model, "split", True), "split"),
+                          (lambda w: setattr(w.model, "rit", True), "RIT"),
+                          (lambda w: setattr(w.model, "locked", True), "locked"),
+                          (lambda w: setattr(w.scanner, "running", True), "scan"),
+                          (lambda w: setattr(w.model, "band_name", lambda which=None: None), "ham band")):
+        w = app(); change(w)
+        problem = w._calibration_problem()
+        assert problem and words in problem, (words, problem)
+
+@case("app: the write is acknowledged, the radio restarted, then(True) once it is back")
+def _():
+    w = app(); done = []
+    w._write_calibration(5678, lambda ok: done.append(ok))
+    run(w)
+    assert w.stored == [("master_cal", 5678)] and w.restarts == 1 and done == [True], (w.stored, w.restarts, done)
+    assert w.model.eeprom_settings["master_cal"] == 5678
+
+@case("app: a write never acknowledged is then(False), with no restart")
+def _():
+    w = app(); w.acks = False; done = []
+    w._write_calibration(5678, lambda ok: done.append(ok))
+    run(w)
+    assert done == [False] and w.restarts == 0, (done, w.restarts)
+
+@case("app: a value the link refuses is then(False)")
+def _():
+    w = app(); done = []
+    def refuse(name, value): raise ValueError("outside")
+    w.connection.set_stored = refuse
+    w._write_calibration(9_999_999, lambda ok: done.append(ok))
+    run(w)
+    assert done == [False]
+
+@case("app: the calibration read when it isn't known; None if it never comes")
+def _():
+    w = app(); got = []
+    w._calibration_read(got.append); run(w)
+    assert got == [-1234], got
+    w = app(eeprom_settings={"master_cal": 42}); got = []
+    w._calibration_read(got.append)
+    assert got == [42]
+    w = app(); got = []
+    w.connection.read_settings = lambda names: None
+    w._calibration_read(got.append); run(w)
+    assert got == [None], got
+
+@case("app: what the window says at the end")
+def _():
+    t = app()._calibration_text
+    text = t({"ok": True, "old_cal": 0, "new_cal": 7100, "errors": [113.6, 0.8], "dial_hz": 14_200_000})
+    assert "+114 Hz" in text and "+8.00 ppm" in text and "0 → 7100" in text, text
+    text = t({"ok": True, "old_cal": 5, "new_cal": 5, "errors": [1.0], "dial_hz": 14_200_000})
+    assert "nothing was changed" in text, text
+    text = t({"ok": False, "problem": "no carrier found (USB sweep)", "old_cal": 5, "new_cal": 5,
+              "errors": []})
+    assert "Stopped: no carrier" in text and "dummy load" in text, text
+
+@case("app: the button is in Other Settings, and closing the app stops a calibration")
+def _():
+    src = open(APP).read()
+    assert '("Calibrate with SDR…", self._calibrate_dialog)' in src
+    close = src[src.index("    def close_down(self):"):src.index("    # -- The SDR ---")]
+    assert "self._calibration.cancel()" in close
+    assert close.index("self._calibration.cancel()") < close.index("self._close_rig()")
+
+print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")

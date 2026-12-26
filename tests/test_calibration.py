@@ -1,0 +1,237 @@
+"""
+The master calibration measured with the SDR (RC3 item 18): calibration.py,
+run against a simulated radio and SDR -- a carrier off the dial by the
+Si5351's crystal error, an SDR whose only output is a signal level through
+an SSB passband the code doesn't know the position of.
+
+    cd src; python3 ../tests/test_calibration.py .
+"""
+import sys, random
+sys.path.insert(0, '.')
+
+out = []
+def case(name):
+    def wrap(fn):
+        try: fn(); out.append(f"PASS  {name}")
+        except AssertionError as e: out.append(f"FAIL  {name}: {e}")
+        except Exception as e: out.append(f"FAIL  {name}: {type(e).__name__}: {e}")
+    return wrap
+
+try:
+    import calibration as C
+except ImportError:
+    C = None
+
+class Sim:
+    """The radio and the SDR. true_vco: the Si5351's real VCO at cal 0's
+    assumed 875 MHz; lo/width: the SDR's USB passband above the tuned
+    frequency (mirrored in LSB); skirt: Hz over which a filter edge falls."""
+    def __init__(self, ppm=8.0, cal=0, dial=14_200_000, lo=150, width=500, skirt=60,
+                 floor=-95.0, carrier=-40.0, noise=0.5, seed=1, keyed_ok=True,
+                 write_ok=True, no_reading_after=None):
+        self.true_vco = C.XTAL_VCO_HZ * (1 + ppm / 1e6)
+        self.cal, self.dial = cal, dial
+        self.lo, self.width, self.skirt = lo, width, skirt
+        self.floor, self.carrier_db, self.noise = floor, carrier, noise
+        self.rand = random.Random(seed)
+        self.keyed = False; self.key_log = []; self.timers = []; self.now = 0
+        self.mode = None; self.tuned = None; self.keyed_ok = keyed_ok
+        self.write_ok = write_ok; self.writes = []; self.result = None
+        self.reads = 0; self.no_reading_after = no_reading_after
+        self.longest_key = 0; self._key_at = None; self.progress_log = []
+    # the radio
+    def carrier(self):
+        return self.dial * self.true_vco / (C.XTAL_VCO_HZ + self.cal)
+    def dial_hz(self): return self.dial
+    def key(self, on):
+        self.key_log.append(on)
+        if on and not self.keyed: self._key_at = self.now
+        if not on and self.keyed: self.longest_key = max(self.longest_key, self.now - self._key_at)
+        self.keyed = on
+    def write_cal(self, value, then):
+        self.writes.append(value)
+        if self.write_ok: self.cal = value
+        self.after(3000, lambda: then(self.write_ok))
+    # the SDR
+    def sdr_mode(self, sideband): self.mode = sideband
+    def sdr_tune(self, hz): self.tuned = hz
+    def read_level(self):
+        self.reads += 1
+        if self.no_reading_after is not None and self.reads > self.no_reading_after:
+            return None
+        n = self.rand.gauss(0, self.noise)
+        if not (self.keyed and self.keyed_ok):
+            return self.floor + n
+        rel = self.carrier() - self.tuned
+        if self.mode == "LSB": rel = -rel
+        lo, hi = self.lo, self.lo + self.width
+        # distance outside the passband, through a linear skirt
+        d = max(lo - rel, rel - hi, 0.0)
+        if d >= self.skirt: return self.floor + n
+        return self.carrier_db - (self.carrier_db - self.floor) * d / self.skirt + n
+    # the loop
+    def after(self, ms, fn):
+        self.seq = getattr(self, 'seq', 0) + 1
+        self.timers.append((self.now + ms, self.seq, fn))
+    def progress(self, text): self.progress_log.append(text)
+    def finish(self, result): self.result = result
+    def run(self, cal_obj, limit=100000):
+        cal_obj.start(); n = 0
+        while self.timers and n < limit:
+            self.timers.sort(); t, _, fn = self.timers.pop(0); self.now = max(self.now, t); fn(); n += 1
+        return self.result
+
+# --- the pieces -------------------------------------------------------------
+@case("new_calibration: an exact correction for the firmware's VCOA")
+def _():
+    assert C, "no calibration module"
+    true_vco = C.XTAL_VCO_HZ * (1 + 10e-6)
+    for cal in (0, 3000, -12000):
+        dial = 14_200_000
+        carrier = dial * true_vco / (C.XTAL_VCO_HZ + cal)
+        new = C.new_calibration(cal, dial, carrier)
+        assert abs((C.XTAL_VCO_HZ + new) - true_vco) <= 1, (cal, new)
+
+@case("new_calibration: a carrier high means a larger calibration")
+def _():
+    assert C, "no calibration module"
+    assert C.new_calibration(0, 14_000_000, 14_000_010) > 0
+    assert C.new_calibration(0, 14_000_000, 13_999_990) < 0
+
+@case("sweep: finds the passband's middle from the USB and LSB sides")
+def _():
+    assert C, "no calibration module"
+    for lo, width in ((150, 500), (300, 2400), (50, 2700)):
+        s = Sim(ppm=0, lo=lo, width=width); s.keyed = True
+        centers = []
+        for side in ("USB", "LSB"):
+            sw = C.CarrierSweep(s.dial, side); s.mode = side
+            while not sw.done:
+                s.tuned = sw.next_hz(); sw.feed(s.read_level())
+            assert sw.problem is None, (lo, width, sw.problem)
+            centers.append(sw.center)
+        carrier, offset = C.carrier_from(*centers)
+        assert abs(carrier - s.dial) < 2, (lo, width, carrier - s.dial)
+        assert abs(offset - (lo + width / 2)) < 5, (lo, width, offset)
+
+@case("sweep: no carrier -- said, not guessed")
+def _():
+    assert C, "no calibration module"
+    s = Sim(keyed_ok=False); s.keyed = True
+    sw = C.CarrierSweep(s.dial, "USB")
+    while not sw.done:
+        s.tuned = sw.next_hz(); sw.feed(s.read_level())
+    assert sw.problem == "no carrier found", sw.problem
+    assert sw.reads <= C.SPAN_HZ // C.STEP_HZ + 2, sw.reads
+
+# --- the whole calibration --------------------------------------------------
+@case("calibration: 8 ppm off -> written, measured again, on the dial")
+def _():
+    assert C, "no calibration module"
+    s = Sim(ppm=8.0, cal=0)
+    r = s.run(C.MasterCalibration(s, 0))
+    assert r and r["ok"], r
+    assert abs(r["errors"][0] - 14_200_000 * 8e-6) < 3, r["errors"]
+    assert abs(r["errors"][-1]) <= C.GOOD_HZ, r["errors"]
+    assert s.writes and s.writes[-1] == r["new_cal"] and r["old_cal"] == 0, (s.writes, r)
+    assert abs(s.carrier() - s.dial) <= 2, s.carrier() - s.dial
+
+@case("calibration: works from an existing calibration, either direction")
+def _():
+    assert C, "no calibration module"
+    for ppm, cal in ((-6.0, 4000), (3.0, -9000)):
+        s = Sim(ppm=ppm, cal=cal, dial=7_150_000, lo=300, width=2400)
+        r = s.run(C.MasterCalibration(s, cal))
+        assert r["ok"] and abs(r["errors"][-1]) <= C.GOOD_HZ, (ppm, cal, r)
+
+@case("calibration: already on the dial -- nothing written")
+def _():
+    assert C, "no calibration module"
+    s = Sim(ppm=0.05)
+    r = s.run(C.MasterCalibration(s, 0))
+    assert r["ok"] and s.writes == [] and r["new_cal"] == 0, (r, s.writes)
+
+@case("calibration: the radio unkeyed at the end, and the PTT kept alive while keyed")
+def _():
+    assert C, "no calibration module"
+    s = Sim(ppm=8.0)
+    s.run(C.MasterCalibration(s, 0))
+    assert s.keyed is False and s.key_log[-1] is False, s.key_log[-3:]
+    gaps = []
+    t_last = None
+    # every on is followed by another on, or an off, within the keepalive
+    assert s.key_log.count(True) > s.key_log.count(False), s.key_log.count(True)
+    assert s.longest_key < C.MAX_KEY_MS, s.longest_key
+
+@case("calibration: no carrier -- stopped, unkeyed, nothing written")
+def _():
+    assert C, "no calibration module"
+    s = Sim(keyed_ok=False)
+    r = s.run(C.MasterCalibration(s, 0))
+    assert not r["ok"] and "no carrier" in r["problem"], r
+    assert s.writes == [] and s.keyed is False
+
+@case("calibration: the SDR stops answering -- stopped, unkeyed")
+def _():
+    assert C, "no calibration module"
+    s = Sim(no_reading_after=10)
+    r = s.run(C.MasterCalibration(s, 0))
+    assert not r["ok"] and "no signal reading" in r["problem"], r
+    assert s.keyed is False
+
+@case("calibration: 60 ppm either way is corrected; 3 kHz off is not written")
+def _():
+    assert C, "no calibration module"
+    for ppm in (60.0, -60.0):           # 852 Hz at 14.2 MHz is a calibration error ...
+        s = Sim(ppm=ppm)
+        r = s.run(C.MasterCalibration(s, 0))
+        assert r["ok"] and abs(r["errors"][-1]) <= C.GOOD_HZ, (ppm, r)
+    s = Sim(ppm=0, dial=14_200_000)
+    s.true_vco = C.XTAL_VCO_HZ          # ... a dial 3 kHz from the carrier is not
+    s.dial_hz = lambda: 14_203_000
+    r = s.run(C.MasterCalibration(s, 0))
+    assert not r["ok"] and s.writes == [], r
+
+@case("calibration: the radio refusing the write is said")
+def _():
+    assert C, "no calibration module"
+    s = Sim(ppm=8.0, write_ok=False)
+    r = s.run(C.MasterCalibration(s, 0))
+    assert not r["ok"] and "did not take" in r["problem"], r
+
+@case("calibration: stopped by the operator -- unkeyed at once, finished once")
+def _():
+    assert C, "no calibration module"
+    s = Sim(ppm=8.0)
+    cal = C.MasterCalibration(s, 0)
+    cal.start()
+    for _ in range(5):
+        s.timers.sort(); t, _, fn = s.timers.pop(0); s.now = t; fn()
+    assert s.keyed
+    cal.cancel()
+    while s.timers:
+        s.timers.sort(); t, _, fn = s.timers.pop(0); s.now = t; fn()
+    assert s.keyed is False and s.result["problem"] == "stopped" and s.writes == []
+
+@case("calibration: noisy readings still land within a few hertz")
+def _():
+    assert C, "no calibration module"
+    worst = 0
+    for seed in range(8):
+        s = Sim(ppm=5.0, noise=1.5, seed=seed)
+        r = s.run(C.MasterCalibration(s, 0))
+        assert r["ok"], (seed, r)
+        worst = max(worst, abs(s.carrier() - s.dial))
+    assert worst <= 4, worst
+
+@case("calibration: one round's time keyed is well under the limit")
+def _():
+    assert C, "no calibration module"
+    s = Sim(ppm=8.0, lo=300, width=2700)       # a wide filter: the longest sweep
+    s.run(C.MasterCalibration(s, 0))
+    assert s.longest_key < 40_000, s.longest_key
+    s = Sim(ppm=70.0, lo=300, width=2700)      # and the furthest carrier looked for
+    s.run(C.MasterCalibration(s, 0))
+    assert s.longest_key < C.MAX_KEY_MS, s.longest_key
+
+print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")
