@@ -1432,6 +1432,9 @@ then restart the computer.</li>
   <li>Tick <span class="ui">A dummy load is connected</span> and press <span class="ui">Start</span>.</li>
 </ol>
 <p>uBITX CEC Desktop plays tones from 200 to 3500 Hz into the radio while it transmits, at a low level, and the SDR measures each one. Where they fade out shows the filter's edges. It moves the SSB BFO until the passband's middle is at 1500 Hz, restarts the radio and measures again. The window shows the passband, for example 300–2700 Hz, and the new value. <span class="ui">Put the old value back</span> undoes it. The power meter shows some power while it runs, since real tones go out.</p>
+<!-- FIX (2026-12-27): levels, and the wrong sideband -->
+<p><b>Levels:</b> keep the tones well under a watt (the sound device's output volume, as for WSJT-X), and the SDR's RF gain about halfway. Too little and the window says the tones were too weak to measure; too much drive or gain overloads the SDR and the measurement goes wrong.</p>
+<p><b>If the window says the radio is sending the wrong sideband,</b> its SSB BFO is on the far side of the crystal filter, and both USB and LSB come out inverted. Set the SSB BFO to the value the window gives (the firmware's default) in the uBITX Settings Editor, restart the radio, and run the calibration again from there.</p>
 <p>The tones need the <code>sounddevice</code> package. It installs with uBITX CEC Desktop, and on Linux it also needs the system's PortAudio (<code>sudo apt install libportaudio2</code>). Without it, the window says so, and everything else works.</p>
 
 <!-- FIX (2026-12-17): the radio's band table (RC3 item 15) -->

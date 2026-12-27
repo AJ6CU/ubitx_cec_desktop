@@ -431,20 +431,38 @@ class MasterCalibration:
 # the tone sits in that middle.
 # ---------------------------------------------------------------------------
 BFO_TONES = tuple(range(200, 3501, 100))
-BFO_OFFSET_TONES = (1500, 1000, 2000, 700, 2500)
+# FIX (2026-12-27): 2000 first -- nearer the middle of a typical passband; Mark's radio's
+# sat high (peak about 2400 Hz), and 1500 was already on its slope.
+BFO_OFFSET_TONES = (2000, 1500, 2500, 1000, 3000)
 BFO_TARGET_CENTER_HZ = 1500     # the middle of 300-2700 Hz
 BFO_GOOD_HZ = 25                # close enough: nothing written
 BFO_EDGE_DB = 6
 BFO_SLOPE = -1.0                # the middle moves down as the BFO goes up (until measured)
 BFO_MAX_STEP_HZ = 2000          # never moved further than this in one round
-BFO_BLIND_STEP_HZ = 600         # one edge out of reach: moved this far toward it
+BFO_EDGE_MARGIN_HZ = 300        # one edge out of reach: the other brought this far inside the tones
 BFO_MAX_CHANGE_HZ = 3000        # never further than this from where it started
 BFO_LIMITS = (11_048_000, 12_010_000)    # uBITX_Link.STORED_LIMITS["ssb_bfo"]
+# FIX (2026-12-27): THE FIRMWARE'S OWN LIMITS. KD8CEC checks the SSB BFO at
+# boot (ubitx_20.ino) and replaces one outside them with its default: on a
+# uBITX V5/V6 (11.059 MHz filter) 11,048,000-11,060,000, else (12 MHz
+# filter) 11,990,000-12,010,000. Which one is told by where the BFO starts.
+BFO_FIRMWARE_LIMITS = ((11_048_000, 11_060_000), (11_990_000, 12_010_000))
+BFO_FIRMWARE_DEFAULTS = (11_056_500, 11_996_500)    # INIT_USB_FREQ, by board
 BFO_MAX_ROUNDS = 5
 BFO_MIN_WIDTH_HZ = 1200         # narrower than this isn't an SSB crystal filter
 BFO_MOVE_HZ = 500               # the follow check moves the tone this far
 BFO_MOVE_DROP_DB = 10           # ... and the level where it was must fall this much
+BFO_FOLLOW_CONTRAST_DB = 20     # the follow check judges only a tone this far above the noise
 READ_GAP_MS = 150               # two readings per tone, this far apart
+
+
+def bfo_limits(bfo):
+    """The firmware's range for an SSB BFO near this one (BFO_FIRMWARE_LIMITS)."""
+    return min(BFO_FIRMWARE_LIMITS, key=lambda r: abs(bfo - (r[0] + r[1]) / 2))
+
+
+def bfo_default(bfo):
+    return BFO_FIRMWARE_DEFAULTS[BFO_FIRMWARE_LIMITS.index(bfo_limits(bfo))]
 
 
 def passband_edges(points, edge_db=BFO_EDGE_DB):
@@ -487,6 +505,9 @@ class BFOCalibration(MasterCalibration):
         self.target = target
         self.offset = None          # SDR tuned -> middle of its USB passband
         self.history = []           # (BFO, low edge, high edge) per round, None where not seen
+        self.width = None           # the passband's width, once a round has seen both edges
+        self.limits = bfo_limits(bfo)
+        self._weak = None           # the best contrast of a tone found too weak to use
 
     def cancel(self):
         self.io.tone(None)
@@ -515,6 +536,11 @@ class BFOCalibration(MasterCalibration):
         if self.cancelled:
             return
         if k >= len(BFO_OFFSET_TONES):
+            if self._weak is not None:
+                self._stop(f"the tones were too weak at the SDR to measure (best "
+                           f"{self._weak:.0f} dB over the noise, {BFO_FOLLOW_CONTRAST_DB} "
+                           f"needed): raise the audio level to the radio, or the SDR's RF gain")
+                return
             self._stop("none of the test tones came through: check the audio cable to "
                        "the radio and the audio device chosen")
             return
@@ -530,10 +556,17 @@ class BFOCalibration(MasterCalibration):
                 self._debug(f"tone {tone} Hz not found ({sweep.problem})")
                 self._find_offset(k + 1)
                 return
+            contrast = sweep.peak - sweep.floor
+            if contrast < BFO_FOLLOW_CONTRAST_DB:
+                # FIX (2026-12-27): found, but too weak to judge: try the next tone.
+                self._debug(f"tone {tone} Hz found but weak ({contrast:.0f} dB over the noise)")
+                self._weak = contrast if self._weak is None else max(self._weak, contrast)
+                self._find_offset(k + 1)
+                return
             self.offset = self.dial + tone - sweep.center
             self._debug(f"tone {tone} Hz found; the SDR's passband middle is "
                         f"{self.offset:.0f} Hz above its tuning")
-            self._check_follows(tone, sweep.peak)
+            self._check_follows(tone, sweep.floor)
             return
         if self._clock >= MAX_KEY_MS:
             self._stop("the measurement took too long; the radio was unkeyed")
@@ -550,7 +583,7 @@ class BFOCalibration(MasterCalibration):
             self._offset_probe(sweep, k, tone)
         self._wait(DWELL_MS, read)
 
-    def _check_follows(self, tone, level_found):
+    def _check_follows(self, tone, floor):
         """
         FIX (2026-12-26): DOES THE SIGNAL FOUND MOVE WITH THE TONE? At the
         station a strong signal stayed at 1500 Hz while the tones swept, and the
@@ -579,18 +612,54 @@ class BFOCalibration(MasterCalibration):
                     if self.cancelled:
                         return
                     there = self.io.read_level()
-                    self._debug(f"follow check: tone {tone} Hz read {at}; moved to {moved} Hz, "
-                                f"where it was {left}, where it went {there}")
-                    if None not in (at, left) and left > at - BFO_MOVE_DROP_DB:
-                        self._stop(f"a strong signal at {tone} Hz stayed put when the tone moved to "
-                                   f"{moved} Hz ({left} against {at}): something else is being "
-                                   f"transmitted -- another program playing into the radio's audio, "
-                                   f"or the SDR's audio fed back to it")
-                        return
-                    self._sweep_tones()
+                    # FIX (2026-12-27): AND THE OTHER WAY, for the wrong sideband. At
+                    # the station the radio sent LSB while set to USB (its SSB BFO on
+                    # the far side of the crystal filter): the tone moved the
+                    # opposite way to ours, every sweep then missed it, and the
+                    # "passband" was a narrow peak at the first tone. Read where the
+                    # tone would be if it had moved the other way.
+                    self.io.sdr_tune(int(round(self.dial + 2 * tone - moved - self.offset)))
+
+                    def mirrored():
+                        if self.cancelled:
+                            return
+                        mirror = self.io.read_level()
+                        self._judge_follow(tone, moved, floor, at, left, there, mirror)
+                    self._wait(DWELL_MS, mirrored)
                 self._wait(DWELL_MS, followed)
             self._wait(DWELL_MS, away)
         self._wait(DWELL_MS, on_tone)
+
+    def _judge_follow(self, tone, moved, floor, at, left, there, mirror):
+        self._debug(f"follow check: tone {tone} Hz read {at}; moved to {moved} Hz, "
+                    f"where it was {left}, where it went {there}, "
+                    f"the other way {mirror}")
+        # FIX (2026-12-27): TOO WEAK TO TELL, said as such. At the station,
+        # with the drive and the SDR's gain turned right down, the tone was
+        # read at the noise (-36 against -36) and reported as another signal.
+        # A weak tone and one stuck in place read alike (-36, -36, then the
+        # noise): only a clear margin over the noise tells them apart.
+        if at is not None and floor is not None and at < floor + BFO_FOLLOW_CONTRAST_DB:
+            self._stop(f"the tone was too weak at the SDR to measure ({at} against "
+                       f"noise {floor:.1f}): raise the audio level to the radio, or "
+                       f"the SDR's RF gain")
+            return
+        if None not in (at, left) and left > at - BFO_MOVE_DROP_DB:
+            self._stop(f"a strong signal at {tone} Hz stayed put when the tone moved to "
+                       f"{moved} Hz ({left} against {at}): something else is being "
+                       f"transmitted -- another program playing into the radio's audio, "
+                       f"or the SDR's audio fed back to it")
+            return
+        if None not in (there, mirror) and mirror > there + BFO_MOVE_DROP_DB:
+            self._stop(f"the radio is sending the wrong sideband: in USB its tones "
+                       f"go out below the dial ({tone} Hz tone moved to {moved} Hz "
+                       f"went the other way, {mirror} against {there}). Its SSB BFO "
+                       f"is on the wrong side of the crystal filter. Set the SSB BFO "
+                       f"to the firmware's default, {bfo_default(self.cal)}, in the "
+                       f"Settings Editor, restart the radio and run this again. "
+                       f"Nothing was written")
+            return
+        self._sweep_tones()
 
     def _sweep_tones(self, i=0, points=None):
         if self.cancelled:
@@ -668,9 +737,30 @@ class BFOCalibration(MasterCalibration):
                                 "not a crystal filter's shape")
             return
         self.history.append((self.cal, low, high))
+        if (low is None) != (high is None) and self.width is not None:
+            # FIX (2026-12-27): ONE EDGE BEYOND THE TONES, THE WIDTH ALREADY
+            # MEASURED: the other edge places the middle. At the station the
+            # last round had its low edge exactly 6 dB down at 200 Hz, and the
+            # calibration gave up on a BFO already within 10 Hz.
+            low = high - self.width if low is None else low
+            high = low + self.width if high is None else high
+            self._debug(f"round {self.rounds}: one edge beyond the tones; from the "
+                        f"{self.width:.0f} Hz width measured before, {low:.0f}-{high:.0f} Hz")
         if low is None or high is None:
             # One edge beyond the tones: move toward it, then look again.
-            want = BFO_BLIND_STEP_HZ if low is None else -BFO_BLIND_STEP_HZ
+            # FIX (2026-12-27): BY AS MUCH AS KEEPS THE OTHER EDGE IN VIEW --
+            # the edge seen is brought BFO_EDGE_MARGIN_HZ inside the tones. A
+            # fixed 600 Hz step pushed a 2.7 kHz filter's seen edge out, and it
+            # bounced between the two ends until the rounds ran out.
+            if low is None:
+                want = (BFO_TONES[-1] - BFO_EDGE_MARGIN_HZ) - high
+            else:
+                want = (BFO_TONES[0] + BFO_EDGE_MARGIN_HZ) - low
+            want = int(max(-BFO_MAX_STEP_HZ, min(BFO_MAX_STEP_HZ, want)))
+            if abs(want) < 100:
+                self._finish(False, "the passband was wider than the tones can measure "
+                                    f"({BFO_TONES[0]}-{BFO_TONES[-1]} Hz): not an SSB filter's shape")
+                return
             self._debug(f"round {self.rounds}: {'low' if low is None else 'high'} edge beyond "
                         f"the tones; the middle moved {want:+d} Hz")
             error = None
@@ -681,6 +771,8 @@ class BFOCalibration(MasterCalibration):
                                     f"({low:.0f}-{high:.0f} Hz): that isn't the radio's SSB filter, "
                                     f"so nothing was written")
                 return
+            if self.width is None or None not in self.history[-1][1:]:
+                self.width = high - low
             error = center - self.target
             self.errors.append(error)
             self.last.update(center_hz=center, width_hz=high - low)
@@ -696,10 +788,11 @@ class BFOCalibration(MasterCalibration):
             return
         step = max(-BFO_MAX_STEP_HZ, min(BFO_MAX_STEP_HZ, want / self._slope()))
         new = int(round(self.cal + step))
-        if not (BFO_LIMITS[0] <= new <= BFO_LIMITS[1]) or abs(new - self.old_cal) > BFO_MAX_CHANGE_HZ:
+        lo_lim, hi_lim = self.limits
+        if not (lo_lim <= new <= hi_lim) or abs(new - self.old_cal) > BFO_MAX_CHANGE_HZ:
             self._finish(False, f"the BFO would go to {new}, outside what is sensible "
-                                f"(within {BFO_MAX_CHANGE_HZ} Hz of {self.old_cal}, "
-                                f"{BFO_LIMITS[0]}-{BFO_LIMITS[1]})")
+                                f"(within {BFO_MAX_CHANGE_HZ} Hz of {self.old_cal}, and "
+                                f"{lo_lim}-{hi_lim}, what the firmware accepts)")
             return
         self.io.progress(f"Writing SSB BFO {new} and restarting the radio…")
 
