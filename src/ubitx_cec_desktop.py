@@ -6735,8 +6735,11 @@ class UbitxCecDesktop(sCTk):
         else:
             lines.append(f"Stopped: {result.get('problem')}.")
             if "no carrier" in str(result.get("problem")):
-                lines.append("Check the dummy load, that the radio really transmits, and "
-                             "that the SDR hears it through the T/R switch.")
+                # FIX (2026-12-26): the cable first -- at the station the radio's
+                # antenna connector wasn't on the T/R switch (Mark).
+                lines.append("Check that the radio's antenna connector goes to the T/R switch, "
+                             "with the dummy load on the switch's antenna side, that the radio "
+                             "really transmits, and that the SDR hears it through the switch.")
             if new != old:
                 lines.append(f"The master calibration is now {new} (it was {old}).")
         return "\n".join(lines)

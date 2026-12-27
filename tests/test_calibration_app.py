@@ -225,6 +225,7 @@ def _():
     text = t({"ok": False, "problem": "no carrier found (USB sweep)", "old_cal": 5, "new_cal": 5,
               "errors": []})
     assert "Stopped: no carrier" in text and "dummy load" in text, text
+    assert "antenna connector goes to the T/R switch" in text, text
 
 @case("app: the button is in Other Settings, and closing the app stops a calibration")
 def _():

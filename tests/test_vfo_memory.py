@@ -95,6 +95,7 @@ def link(m, busy=None):
     L = type("L", (), {"restore_vfos": ns["restore_vfos"]})
     l = L(); l._model = m; l._tx_write_state = busy; l._tx_write_then = None; l.sent = []
     l.tune_to = lambda hz, mode=None: l.sent.append(("tune", hz, mode))
+    l.set_mode_everywhere = lambda mode: l.sent.append(("mode", mode))
     l._begin_borrowed_write = lambda hz, mode=None: l.sent.append(("borrow", hz, mode))
     return l
 
@@ -127,6 +128,19 @@ def _():
     assert l.sent == [("tune", 3_573_000, "USB")], l.sent
     l2 = link(model(), busy="awaiting-borrow")
     assert l2.restore_vfos({"b": (14_025_000, "CWU")}) is False and l2.sent == []
+
+@case("link: the active VFO already on the frequency -- only its mode is sent")
+def _():
+    l = link(model((7_150_000, "USB")))
+    l.restore_vfos({"a": (7_150_000, "CWL")})
+    assert l.sent == [("mode", "CWL")], l.sent
+
+@case("link: the other VFO first, then only the active one's mode")
+def _():
+    l = link(model((7_150_000, "USB")))
+    l.restore_vfos({"a": (7_150_000, "CWL"), "b": (14_025_000, "CWU")})
+    l._tx_write_then()
+    assert l.sent == [("borrow", 14_025_000, "CWU"), ("mode", "CWL")], l.sent
 
 # --- the app ------------------------------------------------------------------
 APP = "ubitx_cec_desktop.py"

@@ -2700,8 +2700,17 @@ class uBITX_Link:
         theirs = wanted.get(other)
 
         def active_back():
-            if mine is not None:
-                self.tune_to(mine[0], mine[1])
+            if mine is None:
+                return
+            # FIX (2026-12-26): ONLY THE MODE when the frequency is already right.
+            # Rewriting the same frequency gets no report from the rig, so the
+            # link retried it twice and gave up ("no report for 7150000"), just
+            # to change USB to CWL.
+            if m.frequency(m.active) == mine[0]:
+                if m.mode_of(m.active) != mine[1]:
+                    self.set_mode_everywhere(mine[1])
+                return
+            self.tune_to(mine[0], mine[1])
 
         if theirs is not None and not self._tx_write_state:
             self._tx_write_then = active_back
