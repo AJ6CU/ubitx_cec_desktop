@@ -393,6 +393,19 @@ class ConfigurationManager:
         """
         return self.getValueOrDefault("SDR Quiet On TX")
 
+    def get_Radio_Audio_Output(self):
+        """
+        FIX (2026-12-26): the sound device wired to the radio's audio input,
+        by name -- the calibration's test tones go out on it (RC3 item 18).
+        "" until one is chosen.
+        """
+        return self.getValueOrDefault("Radio Audio Output")
+
+    def set_Radio_Audio_Output(self, name):
+        self.config_data["Radio Audio Output"] = str(name or "")
+        self.saveConfig()
+        self._notify_observers("Radio Audio Output", name)
+
     def set_SDR_Quiet_On_TX(self, on):
         self.config_data["SDR Quiet On TX"] = "True" if on else "False"
         self.saveConfig()

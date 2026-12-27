@@ -405,3 +405,258 @@ class MasterCalibration:
                   "rounds": self.rounds}
         result.update(self.last)
         self.io.finish(result)
+
+
+# ---------------------------------------------------------------------------
+# FIX (2026-12-26): THE SSB BFO (RC3 item 18), measured with test tones.
+#
+# The BFO places the radio's audio against its crystal filter: too low or too
+# high and one end of the audio is cut while the other end lets through what
+# should be suppressed. In USB, a tone at audio a comes out at dial + a
+# whatever the BFO (the oscillators cancel it, as for the carrier) -- only
+# HOW STRONG it comes out depends on where the BFO puts it in the filter. So
+# the app plays tones from 200 to 3500 Hz into the radio's audio input, the
+# SDR reads each one's strength, and the passband's edges are where the
+# strength falls 6 dB below the best. The BFO is moved until the passband's
+# middle is at BFO_TARGET_CENTER_HZ.
+#
+# WHICH WAY TO MOVE IT isn't assumed: round 1 moves it by the error the way
+# the filter normally sits (BFO_SLOPE), and from round 2 the slope measured
+# between rounds -- how far the middle moved for the BFO change -- is used.
+#
+# FIRST, WHERE THE SDR'S PASSBAND IS: a tone (1500 Hz, or the next of
+# BFO_OFFSET_TONES the radio lets through) is found with the same sweep as the
+# carrier, which gives the distance from the SDR's tuned frequency to the
+# middle of its USB passband. Every tone is then read with the SDR placed so
+# the tone sits in that middle.
+# ---------------------------------------------------------------------------
+BFO_TONES = tuple(range(200, 3501, 100))
+BFO_OFFSET_TONES = (1500, 1000, 2000, 700, 2500)
+BFO_TARGET_CENTER_HZ = 1500     # the middle of 300-2700 Hz
+BFO_GOOD_HZ = 25                # close enough: nothing written
+BFO_EDGE_DB = 6
+BFO_SLOPE = -1.0                # the middle moves down as the BFO goes up (until measured)
+BFO_MAX_STEP_HZ = 2000          # never moved further than this in one round
+BFO_BLIND_STEP_HZ = 600         # one edge out of reach: moved this far toward it
+BFO_MAX_CHANGE_HZ = 3000        # never further than this from where it started
+BFO_LIMITS = (11_048_000, 12_010_000)    # uBITX_Link.STORED_LIMITS["ssb_bfo"]
+BFO_MAX_ROUNDS = 5
+READ_GAP_MS = 150               # two readings per tone, this far apart
+
+
+def passband_edges(points, edge_db=BFO_EDGE_DB):
+    """
+    The edges of a measured passband: points are (audio Hz, level), in order
+    of frequency. Returns (low, high, peak, threshold) -- where the level
+    crosses the peak less edge_db, each side of the peak; None for an edge
+    the points don't reach (the passband goes on past the end).
+    """
+    levels = [l for _, l in points]
+    peak = max(levels)
+    threshold = peak - edge_db
+    top = levels.index(peak)
+    low = high = None
+    for i in range(top, 0, -1):
+        if levels[i - 1] < threshold:
+            low = interpolate(points[i - 1], points[i], threshold)
+            break
+    for i in range(top, len(points) - 1):
+        if levels[i + 1] < threshold:
+            high = interpolate(points[i + 1], points[i], threshold)
+            break
+    return low, high, peak, threshold
+
+
+class BFOCalibration(MasterCalibration):
+    """
+    Tones, passband, BFO written, measured again -- until the passband's
+    middle is within BFO_GOOD_HZ of the target.
+
+    `io` as for MasterCalibration, plus:
+      tone(hz)                the test tone into the radio: a frequency, or None
+      write_bfo(value, then)  write the SSB BFO, restart, then(True) once back
+    The keying, the keepalive, the time limit and waiting for the radio after
+    a restart are MasterCalibration's.
+    """
+
+    def __init__(self, io, bfo, target=BFO_TARGET_CENTER_HZ):
+        super().__init__(io, bfo)
+        self.target = target
+        self.offset = None          # SDR tuned -> middle of its USB passband
+        self.history = []           # (BFO, low edge, high edge) per round, None where not seen
+
+    def cancel(self):
+        self.io.tone(None)
+        super().cancel()
+
+    def _finish(self, ok, problem):
+        self.io.tone(None)
+        super()._finish(ok, problem)
+
+    def _stop(self, problem):
+        self._unkey()
+        self._finish(False, problem)
+
+    # -- a round ---------------------------------------------------------
+    def _round_now(self):
+        self.rounds += 1
+        self.dial = int(self.io.dial_hz())
+        self.io.progress(f"Measuring the passband with test tones (round {self.rounds})…")
+        self.io.sdr_mode("USB")
+        self.io.tone(BFO_OFFSET_TONES[0])
+        self._key()
+        self.io.after(KEY_SETTLE_MS, self._find_offset if self.offset is None
+                      else self._sweep_tones)
+
+    def _find_offset(self, k=0):
+        if self.cancelled:
+            return
+        if k >= len(BFO_OFFSET_TONES):
+            self._stop("none of the test tones came through: check the audio cable to "
+                       "the radio and the audio device chosen")
+            return
+        tone = BFO_OFFSET_TONES[k]
+        self.io.tone(tone)
+        self._offset_probe(CarrierSweep(self.dial + tone, "USB"), k, tone)
+
+    def _offset_probe(self, sweep, k, tone):
+        if self.cancelled:
+            return
+        if sweep.done:
+            if sweep.problem:
+                self._debug(f"tone {tone} Hz not found ({sweep.problem})")
+                self._find_offset(k + 1)
+                return
+            self.offset = self.dial + tone - sweep.center
+            self._debug(f"tone {tone} Hz found; the SDR's passband middle is "
+                        f"{self.offset:.0f} Hz above its tuning")
+            self._sweep_tones()
+            return
+        if self._clock >= MAX_KEY_MS:
+            self._stop("the measurement took too long; the radio was unkeyed")
+            return
+        hz = sweep.next_hz()
+        self.io.sdr_tune(hz)
+
+        def read():
+            if self.cancelled:
+                return
+            level = self.io.read_level()
+            self._debug(f"tone {tone}: SDR {hz} Hz: {level}")
+            sweep.feed(level)
+            self._offset_probe(sweep, k, tone)
+        self._wait(DWELL_MS, read)
+
+    def _sweep_tones(self, i=0, points=None):
+        if self.cancelled:
+            return
+        points = [] if points is None else points
+        if i >= len(BFO_TONES):
+            self._unkey()
+            self.io.tone(None)
+            self._analyse(points)
+            return
+        if self._clock >= MAX_KEY_MS:
+            self._stop("the measurement took too long; the radio was unkeyed")
+            return
+        tone = BFO_TONES[i]
+        self.io.tone(tone)
+        self.io.sdr_tune(int(round(self.dial + tone - self.offset)))
+
+        def first():
+            if self.cancelled:
+                return
+            l1 = self.io.read_level()
+
+            def second():
+                if self.cancelled:
+                    return
+                l2 = self.io.read_level()
+                got = [l for l in (l1, l2) if l is not None]
+                if not got:
+                    self._stop("the SDR gave no signal reading")
+                    return
+                level = sum(got) / len(got)
+                self._debug(f"tone {tone} Hz: {level:.1f}")
+                points.append((tone, level))
+                self._sweep_tones(i + 1, points)
+            self._wait(READ_GAP_MS, second)
+        self._wait(DWELL_MS, first)
+
+    # -- what the passband says --------------------------------------------
+    def _slope(self):
+        """
+        How far the passband moves per hertz of BFO: measured from the last two
+        rounds, with different BFOs, that saw the same edge (the middle when
+        both saw both edges), else BFO_SLOPE. An edge is enough -- after a
+        step the wrong way with one edge beyond the tones, the other edge
+        still shows which way the passband went.
+        """
+        if len(self.history) >= 2:
+            (b1, lo1, hi1), (b2, lo2, hi2) = self.history[-2], self.history[-1]
+            if b2 != b1:
+                if None not in (lo1, hi1, lo2, hi2):
+                    moved = (lo2 + hi2) / 2.0 - (lo1 + hi1) / 2.0
+                elif lo1 is not None and lo2 is not None:
+                    moved = lo2 - lo1
+                elif hi1 is not None and hi2 is not None:
+                    moved = hi2 - hi1
+                else:
+                    moved = None
+                if moved is not None:
+                    k = moved / (b2 - b1)
+                    if 0.5 <= abs(k) <= 2.0:
+                        return k
+        return BFO_SLOPE
+
+    def _analyse(self, points):
+        low, high, peak, threshold = passband_edges(points)
+        floor = min(l for _, l in points)
+        self.last = {"low_hz": low, "high_hz": high, "target_hz": self.target,
+                     "response": list(points)}
+        if peak - floor < MIN_CONTRAST_DB:
+            self._finish(False, f"the tones barely came through (best {peak:.1f} dB, "
+                                f"weakest {floor:.1f} dB): check the audio level and cable")
+            return
+        if low is None and high is None:
+            self._finish(False, "the passband was wider than the tones (200-3500 Hz): "
+                                "not a crystal filter's shape")
+            return
+        self.history.append((self.cal, low, high))
+        if low is None or high is None:
+            # One edge beyond the tones: move toward it, then look again.
+            want = BFO_BLIND_STEP_HZ if low is None else -BFO_BLIND_STEP_HZ
+            self._debug(f"round {self.rounds}: {'low' if low is None else 'high'} edge beyond "
+                        f"the tones; the middle moved {want:+d} Hz")
+            error = None
+        else:
+            center = (low + high) / 2.0
+            error = center - self.target
+            self.errors.append(error)
+            self.last.update(center_hz=center, width_hz=high - low)
+            self._debug(f"round {self.rounds}: passband {low:.0f}-{high:.0f} Hz, middle "
+                        f"{center:.0f} Hz ({error:+.0f}), BFO {self.cal}")
+            if abs(error) <= BFO_GOOD_HZ:
+                self._finish(True, None)
+                return
+            want = -error
+        if self.rounds >= BFO_MAX_ROUNDS:
+            self._finish(error is not None, None if error is not None else
+                         "an edge of the passband stayed beyond the tones")
+            return
+        step = max(-BFO_MAX_STEP_HZ, min(BFO_MAX_STEP_HZ, want / self._slope()))
+        new = int(round(self.cal + step))
+        if not (BFO_LIMITS[0] <= new <= BFO_LIMITS[1]) or abs(new - self.old_cal) > BFO_MAX_CHANGE_HZ:
+            self._finish(False, f"the BFO would go to {new}, outside what is sensible "
+                                f"(within {BFO_MAX_CHANGE_HZ} Hz of {self.old_cal}, "
+                                f"{BFO_LIMITS[0]}-{BFO_LIMITS[1]})")
+            return
+        self.io.progress(f"Writing SSB BFO {new} and restarting the radio…")
+
+        def back(ok=True):
+            if not ok:
+                self._finish(False, "the radio did not take the new BFO")
+                return
+            self.cal = new
+            self._round()
+        self.io.write_bfo(new, back)

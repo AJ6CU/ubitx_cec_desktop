@@ -1409,7 +1409,7 @@ then restart the computer.</li>
   <tr><td><span class="ui">Machine settings…</span></td><td>How uBITX CEC Desktop paces commands to the radio (the command headroom), and, under Advanced, the link's timings, with a reset. Leave these alone unless the radio misses commands.</td></tr>
   <tr><td><span class="ui">Backup and restore…</span></td><td>The radio's calibration and CW settings side by side with your config file and the radio's factory copy: <span class="ui">From the radio → Config file</span>, <span class="ui">Config file → To the radio</span> and <span class="ui">Factory → To the radio</span>. It lists the changes and asks before writing. Most take effect after a restart, and the dialog offers one. The factory copy itself is never written.</td></tr>
   <!-- FIX (2026-12-25): calibration with the SDR, RC3 item 18 -->
-  <tr><td><span class="ui">Calibrate with SDR…</span></td><td>Corrects the radio's <b>master calibration</b> by measuring its own transmitted signal with the SDR: see <a href="#calibrate">Calibrating with the SDR</a> below.</td></tr>
+  <tr><td><span class="ui">Calibrate with SDR…</span></td><td>Corrects the radio's <b>master calibration</b> and <b>SSB BFO</b> by measuring its own transmitted signal with the SDR: see <a href="#calibrate">Calibrating with the SDR</a> below.</td></tr>
   <tr><td><span class="ui">SDR settings…</span></td><td>The SDR program's location, and the default filter widths for each mode.</td></tr>
   <tr><td><span class="ui">About…</span></td><td>Versions, including the firmware the radio reported, and where the settings are kept.</td></tr>
 </table>
@@ -1424,6 +1424,15 @@ then restart the computer.</li>
 </ol>
 <p>uBITX CEC Desktop transmits in USB with no audio, so only the radio's leftover carrier goes out, a small fraction of full power. You don't need to turn anything down. It tunes the SDR across the carrier in USB and then in LSB to find exactly where it is, corrects the master calibration, restarts the radio and measures again, up to three times. Each measurement keys the radio for about 15 to 40 seconds. <span class="ui">Stop</span> unkeys it at once. At the end the window shows how far off the radio was and the new value. <span class="ui">Put the old value back</span> undoes it.</p>
 <p>The SDR is the reference, so the result is only as accurate as the SDR. One with a TCXO, such as the RSPdx or Airspy HF+, is good to a few hertz on HF. The SDR program must report a signal level. The SSB BFO and CW BFO are not changed.</p>
+<!-- FIX (2026-12-26): the SSB BFO with test tones, RC3 item 18 -->
+<p><b>The SSB BFO</b> places your audio against the radio's crystal filter. Set too low or too high, one end of your audio is cut off and the suppressed sideband gets through. Choose <span class="ui">SSB BFO</span> at the top of the same window, after the master calibration is done:</p>
+<ol>
+  <li>Keep the same connections, plus the audio cable from your computer's sound device to the radio's audio input (the one WSJT-X transmits through). Close WSJT-X.</li>
+  <li>Under <span class="ui">Audio to the radio</span>, choose that sound device.</li>
+  <li>Tick <span class="ui">A dummy load is connected</span> and press <span class="ui">Start</span>.</li>
+</ol>
+<p>uBITX CEC Desktop plays tones from 200 to 3500 Hz into the radio while it transmits, at a low level, and the SDR measures each one. Where they fade out shows the filter's edges. It moves the SSB BFO until the passband's middle is at 1500 Hz, restarts the radio and measures again. The window shows the passband, for example 300–2700 Hz, and the new value. <span class="ui">Put the old value back</span> undoes it. The power meter shows some power while it runs, since real tones go out.</p>
+<p>The tones need the <code>sounddevice</code> package. It installs with uBITX CEC Desktop, and on Linux it also needs the system's PortAudio (<code>sudo apt install libportaudio2</code>). Without it, the window says so, and everything else works.</p>
 
 <!-- FIX (2026-12-17): the radio's band table (RC3 item 15) -->
 <h4 id="bands">Bands</h4>

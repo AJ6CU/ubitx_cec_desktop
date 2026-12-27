@@ -54,6 +54,7 @@ default_config_data = {
     "Rigctl Server Switch": "False",
     # FIX (2026-12-23): the SDR's RF gain down while transmitting.
     "SDR Quiet On TX": "True",
+    "Radio Audio Output": "",
     "Rigctl Server Port": 4533,
     # 1 to start the SDR program if it is not already running. An SDR that
     # was already running is left running when this application closes; one

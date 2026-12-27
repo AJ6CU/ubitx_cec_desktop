@@ -8,3 +8,6 @@ scustomtkinter>=0.2.4
 customtkinter>=6.0
 pyserial
 psutil
+# FIX (2026-12-26): the calibration's test tones (RC3 item 18). PortAudio comes with it
+# on macOS and Windows; Linux needs the system's libportaudio2 too.
+sounddevice

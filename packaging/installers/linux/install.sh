@@ -62,6 +62,23 @@ fi
 Install them with your package manager (Debian/Ubuntu/Pi: sudo apt install python3 python3-tk python3-venv), then run this again."
 say "Using $PY ($("$PY" -c 'import sys; print(sys.version.split()[0])'))"
 
+# -- PortAudio, for the calibration's test tones ----------------------------
+# FIX (2026-12-26): sounddevice plays them, and on Linux it needs the system's
+# PortAudio. Optional: without it everything else works, and the SSB BFO
+# calibration says what's missing.
+if ! ldconfig -p 2>/dev/null | grep -q libportaudio; then
+    if command -v apt-get >/dev/null 2>&1; then
+        say "The calibration's test tones need PortAudio (libportaudio2)."
+        read -r -p "Install it now with sudo apt? [Y/n] " ans || ans=n   # no keyboard: no
+        case "${ans:-y}" in
+            [Yy]*) sudo apt-get install -y libportaudio2 || say "(PortAudio wasn't installed; everything but the test tones works)" ;;
+            *) say "(Skipped. Later: sudo apt install libportaudio2)" ;;
+        esac
+    else
+        say "(For the calibration's test tones, install PortAudio with your package manager.)"
+    fi
+fi
+
 # -- its own environment ---------------------------------------------------
 # Remade if the Python it was made from has gone (an OS upgrade).
 if [ -x "$VENV/bin/python" ] && ! "$VENV/bin/python" -c "import sys" 2>/dev/null; then

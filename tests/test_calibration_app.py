@@ -118,15 +118,15 @@ APP = "ubitx_cec_desktop.py"
 C = consts(APP, ["CAL_READ_WAIT_MS", "CAL_WRITE_WAIT_MS", "CAL_RESTART_WAIT_MS",
                  "CAL_POLL_MS", "CAL_MODE_SETTLE_MS"])
 APP_NAMES = ("_calibration_problem", "_write_calibration", "_calibration_read",
-             "_calibration_text")
+             "_calibration_text", "_bfo_text")
 
 def app(**model):
     ns = dict(C, console=quiet, SIGNAL="signal")
     fns = lift(APP, "UbitxCecDesktop", APP_NAMES, ns)
-    W = type("W", (), {k: v for k, v in fns.items() if k != "_calibration_text"})
-    W._calibration_text = staticmethod(fns["_calibration_text"].__func__
-                                       if hasattr(fns["_calibration_text"], "__func__")
-                                       else fns["_calibration_text"])
+    W = type("W", (), {k: v for k, v in fns.items() if k not in ("_calibration_text", "_bfo_text")})
+    W._calibration_text = staticmethod(fns["_calibration_text"])
+    W._bfo_text = staticmethod(fns["_bfo_text"])
+    ns["UbitxCecDesktop"] = W
     w = W()
     base = dict(transmitting=False, split=False, rit=False, locked=False, band="20 m",
                 eeprom_settings={}, settings_pending={})
@@ -247,5 +247,40 @@ def _():
     l._restore_tx_gain = lambda: l.calls.append(("restore",))
     l.begin_calibration()
     assert l.calls[0] == ("restore",) and l._tx_seen is False, l.calls
+
+@case("app: the SSB BFO is written and read under its own name")
+def _():
+    w = app(); done = []
+    w._write_calibration(11_057_450, lambda ok: done.append(ok), "ssb_bfo")
+    run(w)
+    assert w.stored == [("ssb_bfo", 11_057_450)] and done == [True] and w.restarts == 1, (w.stored, done)
+    assert w.model.eeprom_settings["ssb_bfo"] == 11_057_450
+    w = app(eeprom_settings={"ssb_bfo": 11_057_125}); got = []
+    w._calibration_read(got.append, "ssb_bfo")
+    assert got == [11_057_125], got
+
+@case("app: what the window says after the SSB BFO")
+def _():
+    t = app()._calibration_text
+    text = t({"kind": "bfo", "ok": True, "old_cal": 11_057_125, "new_cal": 11_057_525,
+              "low_hz": 290.0, "high_hz": 2712.0, "target_hz": 1500})
+    assert "290–2712 Hz" in text and "middle 1501 Hz" in text and "11057125 → 11057525" in text, text
+    text = t({"kind": "bfo", "ok": True, "old_cal": 5, "new_cal": 5, "low_hz": 300.0, "high_hz": 2700.0})
+    assert "nothing was changed" in text, text
+    text = t({"kind": "bfo", "ok": False, "problem": "none of the test tones came through",
+              "old_cal": 5, "new_cal": 5})
+    assert "Stopped: none of the test tones" in text, text
+
+@case("app: the window offers both kinds, and the sound device for the tones")
+def _():
+    src = open(APP).read()
+    body = src[src.index("    def _calibrate_dialog(self):"):src.index("    def _eeprom_backup(self):")]
+    assert "sCTkSegmentedButton(kind_line" in body and "tone_player.output_devices()" in body
+    assert "gv.config.set_Radio_Audio_Output" in body
+    assert "self._calibration_start(dialog, state[\"kind\"])" in body
+    start = src[src.index("    def _calibration_start(self"):src.index("    def _close_tone_player(self):")]
+    assert "tone_player.TonePlayer(device)" in start and "calibration.BFOCalibration(io, value)" in start
+    done = src[src.index("    def _calibration_done(self"):src.index("    @staticmethod\n    def _calibration_text")]
+    assert "self._close_tone_player()" in done
 
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")
