@@ -1829,6 +1829,13 @@ class SDR_Link:
             return True
 
     def _quiet_on_transmit(self):
+        # FIX (2026-12-26): NOT DURING THE CALIBRATION, which measures the radio's
+        # leftover carrier through the T/R switch: with the gain at its minimum it
+        # was under the noise ("no carrier found", the waterfall gone dark). That
+        # carrier is weak by design -- tens of dB under full power, then the
+        # switch's isolation -- so the gain the operator had is kept.
+        if getattr(self, "_calibrating", False):
+            return
         tx = bool(getattr(self._model, "transmitting", False))
         if tx == getattr(self, "_tx_seen", False):
             return
@@ -2051,6 +2058,10 @@ class SDR_Link:
         """False if this SDR can't be used: not connected, or no signal level."""
         if not self.connected or SIGNAL not in self.capabilities:
             return False
+        # FIX (2026-12-26): a gain the quiet-on-transmit took down (it shouldn't be,
+        # the radio isn't transmitting now) is put back first.
+        self._restore_tx_gain()
+        self._tx_seen = False
         self._calibrating = True
         self._cal_width = (self.controller.filter_width
                            if FILTER in self.capabilities else None)
@@ -2081,6 +2092,7 @@ class SDR_Link:
         self._calibrating = False
         self._sent_hz = None
         self._sent_mode = None
+        self._tx_seen = False           # FIX (2026-12-26): quiet-on-transmit starts afresh
         if not self.connected:
             return
         self.follow()

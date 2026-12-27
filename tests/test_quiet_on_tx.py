@@ -117,5 +117,13 @@ def _():
     assert "_restore_tx_gain()" in seg("shutdown")
     assert "_tx_saved_gain = None" in seg("_lost")
 
+@case("not during the calibration: the gain is kept while it measures the carrier")
+def _():
+    l = Link(40); l._calibrating = True
+    l.tx(True)
+    assert l.controller.rf_gain == 40 and l.controller.calls == [], l.controller.calls
+    l.tx(False)
+    assert l.controller.rf_gain == 40
+
 print("\n".join(out))
 sys.exit(1 if any(o.startswith("FAIL") for o in out) else 0)

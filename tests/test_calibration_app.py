@@ -63,6 +63,7 @@ def sdr(caps=("signal", "filter"), level=-40.0):
         get_level=lambda name: level)
     l.set_filter = lambda w: l.calls.append(("filter", w))
     l._quiet_on_transmit = lambda: l.calls.append(("quiet",))
+    l._restore_tx_gain = lambda: None
     l.followed = []
     return l
 
@@ -232,5 +233,18 @@ def _():
     close = src[src.index("    def close_down(self):"):src.index("    # -- The SDR ---")]
     assert "self._calibration.cancel()" in close
     assert close.index("self._calibration.cancel()") < close.index("self._close_rig()")
+
+@case("app: the calibration window opens in front of a main window kept on top")
+def _():
+    src = open(APP).read()
+    body = src[src.index("    def _calibrate_dialog(self):"):src.index("    def _eeprom_backup(self):")]
+    assert 'win.attributes("-topmost", True)' in body and "win.lift()" in body
+
+@case("sdr: begin puts back a gain the quiet-on-transmit took down")
+def _():
+    l = sdr()
+    l._restore_tx_gain = lambda: l.calls.append(("restore",))
+    l.begin_calibration()
+    assert l.calls[0] == ("restore",) and l._tx_seen is False, l.calls
 
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")

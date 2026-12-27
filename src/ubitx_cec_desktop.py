@@ -6837,6 +6837,14 @@ class UbitxCecDesktop(sCTk):
         undo = sCTkButtonSecondary(buttons, text="Put the old value back", width=180,
                                    command=put_back)
         win.protocol("WM_DELETE_WINDOW", close)
+        # FIX (2026-12-26): IN FRONT. With "Keep on top" the main window is
+        # topmost, and the window opened behind it (Mark) -- as the USB note did.
+        try:
+            win.lift()
+            win.attributes("-topmost", True)
+            win.focus_force()
+        except Exception:
+            pass
 
     def _eeprom_backup(self):
         """
