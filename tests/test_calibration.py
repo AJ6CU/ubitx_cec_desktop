@@ -35,10 +35,11 @@ class Sim:
         self.floor, self.carrier_db, self.noise = floor, carrier, noise
         self.rand = random.Random(seed)
         self.keyed = False; self.key_log = []; self.timers = []; self.now = 0
-        self.mode = None; self.tuned = None; self.keyed_ok = keyed_ok
+        self.sdrmode = None; self.tuned = None; self.keyed_ok = keyed_ok
         self.write_ok = write_ok; self.writes = []; self.result = None
         self.reads = 0; self.no_reading_after = no_reading_after
         self.longest_key = 0; self._key_at = None; self.progress_log = []
+        self.radio_mode = "USB"; self.station = None; self.debug_log = []
     # the radio
     def carrier(self):
         return self.dial * self.true_vco / (C.XTAL_VCO_HZ + self.cal)
@@ -53,27 +54,34 @@ class Sim:
         if self.write_ok: self.cal = value
         self.after(3000, lambda: then(self.write_ok))
     # the SDR
-    def sdr_mode(self, sideband): self.mode = sideband
+    def sdr_mode(self, sideband): self.sdrmode = sideband
+    def mode(self): return self.radio_mode
     def sdr_tune(self, hz): self.tuned = hz
     def read_level(self):
         self.reads += 1
         if self.no_reading_after is not None and self.reads > self.no_reading_after:
             return None
         n = self.rand.gauss(0, self.noise)
-        if not (self.keyed and self.keyed_ok):
-            return self.floor + n
-        rel = self.carrier() - self.tuned
-        if self.mode == "LSB": rel = -rel
+        sources = []
+        if self.keyed and self.keyed_ok:
+            sources.append((self.carrier(), self.carrier_db))
+        if self.station is not None:                   # (Hz, dB): there keyed or not
+            sources.append(self.station)
+        return max([self.floor + n] + [self._through(hz, db) + n for hz, db in sources])
+    def _through(self, hz, db):
+        rel = hz - self.tuned
+        if self.sdrmode == "LSB": rel = -rel
         lo, hi = self.lo, self.lo + self.width
         # distance outside the passband, through a linear skirt
         d = max(lo - rel, rel - hi, 0.0)
-        if d >= self.skirt: return self.floor + n
-        return self.carrier_db - (self.carrier_db - self.floor) * d / self.skirt + n
+        if d >= self.skirt: return self.floor
+        return db - (db - self.floor) * d / self.skirt
     # the loop
     def after(self, ms, fn):
         self.seq = getattr(self, 'seq', 0) + 1
         self.timers.append((self.now + ms, self.seq, fn))
     def progress(self, text): self.progress_log.append(text)
+    def debug(self, text): self.debug_log.append(text)
     def finish(self, result): self.result = result
     def run(self, cal_obj, limit=100000):
         cal_obj.start(); n = 0
@@ -105,7 +113,7 @@ def _():
         s = Sim(ppm=0, lo=lo, width=width); s.keyed = True
         centers = []
         for side in ("USB", "LSB"):
-            sw = C.CarrierSweep(s.dial, side); s.mode = side
+            sw = C.CarrierSweep(s.dial, side); s.sdrmode = side
             while not sw.done:
                 s.tuned = sw.next_hz(); sw.feed(s.read_level())
             assert sw.problem is None, (lo, width, sw.problem)
@@ -121,7 +129,7 @@ def _():
     sw = C.CarrierSweep(s.dial, "USB")
     while not sw.done:
         s.tuned = sw.next_hz(); sw.feed(s.read_level())
-    assert sw.problem == "no carrier found", sw.problem
+    assert sw.problem.startswith("no carrier found"), sw.problem
     assert sw.reads <= C.SPAN_HZ // C.STEP_HZ + 2, sw.reads
 
 # --- the whole calibration --------------------------------------------------
@@ -233,5 +241,66 @@ def _():
     s = Sim(ppm=70.0, lo=300, width=2700)      # and the furthest carrier looked for
     s.run(C.MasterCalibration(s, 0))
     assert s.longest_key < C.MAX_KEY_MS, s.longest_key
+
+@case("a station near the dial, there keyed or not, is refused -- nothing written")
+def _():
+    assert C, "no calibration module"
+    s = Sim(keyed_ok=False)
+    s.station = (14_200_000 - 508, -45.0)          # the 40 m case, on 20 m here
+    r = s.run(C.MasterCalibration(s, 0))
+    assert not r["ok"] and "unkeyed" in r["problem"] and s.writes == [], (r, s.writes)
+    assert s.keyed is False
+
+@case("the radio's carrier with a station elsewhere: still calibrated")
+def _():
+    assert C, "no calibration module"
+    s = Sim(ppm=8.0)
+    s.station = (14_200_000 + 6000, -40.0)         # outside the sweeps
+    r = s.run(C.MasterCalibration(s, 0))
+    assert r["ok"] and abs(r["errors"][-1]) <= C.GOOD_HZ, r
+
+@case("no carrier: the levels the SDR read are said")
+def _():
+    assert C, "no calibration module"
+    s = Sim(keyed_ok=False)
+    r = s.run(C.MasterCalibration(s, 0))
+    assert "strongest" in r["problem"] and "noise" in r["problem"], r["problem"]
+
+@case("every reading goes to the trace, and each round's result")
+def _():
+    assert C, "no calibration module"
+    s = Sim(ppm=8.0)
+    s.run(C.MasterCalibration(s, 0))
+    assert any("USB SDR" in t for t in s.debug_log) and any("LSB SDR" in t for t in s.debug_log)
+    assert any(t.startswith("unkeyed") for t in s.debug_log)
+    assert sum(t.startswith("round ") for t in s.debug_log) == len(s.writes) + 1, s.debug_log[-3:]
+
+@case("after the restart, a round waits for the radio to be back on the dial in USB")
+def _():
+    assert C, "no calibration module"
+    s = Sim(ppm=8.0)
+    real_write = s.write_cal
+    def write_and_wander(value, then):
+        real_write(value, then)
+        s.dial, s.radio_mode = 10_136_000, "CWL"      # booted on the flash VFOs ...
+        def back():
+            s.dial, s.radio_mode = 14_200_000, "USB"  # ... and put back by the app
+        s.after(4500, back)
+    s.write_cal = write_and_wander
+    r = s.run(C.MasterCalibration(s, 0))
+    assert r["ok"] and abs(r["errors"][-1]) <= C.GOOD_HZ, r
+
+@case("after the restart, a radio that never comes back is said, not swept")
+def _():
+    assert C, "no calibration module"
+    s = Sim(ppm=8.0)
+    real_write = s.write_cal
+    def write_and_stay(value, then):
+        real_write(value, then)
+        s.dial = 10_136_000
+    s.write_cal = write_and_stay
+    r = s.run(C.MasterCalibration(s, 0))
+    assert not r["ok"] and "didn't come back" in r["problem"], r
+    assert s.keyed is False
 
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")

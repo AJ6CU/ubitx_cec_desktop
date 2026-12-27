@@ -54,6 +54,8 @@ KEY_SETTLE_MS = 600     # keyed, before the first reading
 MAX_KEY_MS = 90_000     # never keyed longer than this in one go
 GOOD_HZ = 2             # close enough: nothing written
 MAX_ROUNDS = 3          # measure, write, measure again ...
+BACK_WAIT_MS = 10_000   # after a restart, for the radio to be back on the dial in USB
+BACK_POLL_MS = 250
 
 
 def new_calibration(cal, dial_hz, carrier_hz):
@@ -141,8 +143,11 @@ class CarrierSweep:
                 self._start_fine(threshold)
                 return
         if abs(hz - self.start) >= self.span:
-            self._fail("no carrier found" if not inside else
-                       "the carrier never left the SDR's passband")
+            # FIX (2026-12-26): with the levels, so a weak carrier can be told from none
+            levels_said = (f"strongest {max(levels):.1f} dB, noise {self.floor:.1f} dB; "
+                           f"it must stand {MIN_CONTRAST_DB} dB above the noise")
+            self._fail(f"no carrier found ({levels_said})" if not inside else
+                       f"the carrier never left the SDR's passband ({levels_said})")
             return
         self._next = hz + self.direction * self.step
 
@@ -194,6 +199,9 @@ class MasterCalibration:
       write_cal(value, then)  write the calibration to the radio, restart it,
                               then() once it is back; then(False) if it failed
       progress(text)          for the window
+      debug(text)             optional: a line for the trace
+      mode()                  optional: the radio's mode ("USB" ...), checked
+                              before a round after a restart
       finish(result)          once, with a dict: ok, problem, old_cal,
                               new_cal, errors (Hz per round), carrier_hz,
                               dial_hz, offset_hz
@@ -223,6 +231,11 @@ class MasterCalibration:
     def _round(self):
         if self.cancelled:
             return
+        if self.rounds and not self._back_on_dial(0):
+            return
+        self._round_now()
+
+    def _round_now(self):
         self.rounds += 1
         self.dial = int(self.io.dial_hz())
         self.io.progress(f"Measuring the carrier (round {self.rounds})…")
@@ -236,7 +249,7 @@ class MasterCalibration:
             return
         if len(self._results) == len(self._sweeps):
             self._unkey()
-            self._measured()
+            self._check_gone()
             return
         sweep = self._sweeps[len(self._results)]
         self.io.sdr_mode(sweep.sideband)
@@ -263,13 +276,76 @@ class MasterCalibration:
     def _read(self, sweep):
         if self.cancelled:
             return
-        sweep.feed(self.io.read_level())
+        hz = sweep.next_hz()
+        level = self.io.read_level()
+        self._debug(f"{sweep.sideband} SDR {hz} Hz: {level}")
+        sweep.feed(level)
         self._probe(sweep)
+
+    def _debug(self, text):
+        """FIX (2026-12-26): every reading, for the trace (--debug rig)."""
+        debug = getattr(self.io, "debug", None)
+        if debug is not None:
+            debug(text)
+
+    def _back_on_dial(self, waited):
+        """
+        FIX (2026-12-26): AFTER THE RESTART, THE SAME DIAL AND USB. The radio boots
+        on the VFOs in its flash and the app then puts back the ones it had; a
+        round started before that lands sweeps round the wrong frequency. True
+        to go on now; otherwise it looks again shortly, and gives up after
+        BACK_WAIT_MS.
+        """
+        dial = int(self.io.dial_hz())
+        mode = getattr(self.io, "mode", None)
+        in_usb = mode is None or mode() == "USB"
+        if dial == self.dial and in_usb:
+            return True
+        if waited >= BACK_WAIT_MS:
+            self._finish(False, f"the radio didn't come back to {self.dial} Hz in USB "
+                                f"after the restart (it was on {dial} Hz)")
+            return False
+        self.io.after(BACK_POLL_MS, lambda: self._round_when_back(waited + BACK_POLL_MS))
+        return False
+
+    def _round_when_back(self, waited):
+        if self.cancelled:
+            return
+        if self._back_on_dial(waited):
+            self._round_now()
+
+    def _check_gone(self):
+        """
+        FIX (2026-12-26): IS IT THE RADIO'S? With the radio unkeyed, the SDR goes
+        back to where the USB sweep found the carrier in the middle of its
+        passband: the radio's carrier has gone; a station or a spur hasn't. At the
+        station a 40 m signal was taken for the carrier (-508 Hz, -71 ppm) and the
+        calibration written from it.
+        """
+        sweep = self._sweeps[0]
+        self.io.sdr_mode(sweep.sideband)
+        self.io.sdr_tune(int(round(sweep.center)))
+
+        def read():
+            if self.cancelled:
+                return
+            level = self.io.read_level()
+            self._debug(f"unkeyed, SDR {int(round(sweep.center))} Hz: {level} "
+                        f"(keyed it was over {sweep.threshold:.1f})")
+            if level is not None and level >= sweep.threshold:
+                self._finish(False, "the signal found was still there with the radio "
+                                    "unkeyed, so it isn't the radio's carrier (a station "
+                                    "or a spur); nothing was written")
+                return
+            self._measured()
+        self.io.after(KEY_SETTLE_MS + DWELL_MS, read)
 
     def _measured(self):
         carrier, offset = carrier_from(*self._results)
         error = carrier - self.dial
         self.errors.append(error)
+        self._debug(f"round {self.rounds}: carrier {carrier:.1f} Hz, dial {self.dial} Hz, "
+                    f"error {error:+.1f} Hz, filter offset {offset:.0f} Hz")
         self.last = {"carrier_hz": carrier, "dial_hz": self.dial, "offset_hz": offset}
         if abs(error) <= GOOD_HZ:
             self._finish(True, None)

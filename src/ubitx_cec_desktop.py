@@ -6620,6 +6620,8 @@ class UbitxCecDesktop(sCTk):
             write_cal = staticmethod(lambda value, then: app._write_calibration(value, then))
             progress = staticmethod(lambda text: dialog["status"](text))
             finish = staticmethod(lambda result: app._calibration_done(dialog, result))
+            debug = staticmethod(lambda text: console.debug("rig", f"[cal] {text}"))   # FIX (2026-12-26)
+            mode = staticmethod(lambda: app.model.mode_of(app.model.rx_vfo))          # FIX (2026-12-26)
         return IO
 
     def _write_calibration(self, value, then):
