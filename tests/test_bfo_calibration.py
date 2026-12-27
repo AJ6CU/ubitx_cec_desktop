@@ -62,15 +62,21 @@ class Sim:
     # the SDR
     def sdr_mode(self, m): self.sdrmode = m
     def sdr_tune(self, hz): self.tuned = hz
-    def read_level(self):
-        n = self.rand.gauss(0, self.noise)
-        db = self.tone_out_db()
-        if db is None: return self.floor + n
-        rel = self.dial + self.tone_hz - self.tuned
+    def _through_sdr(self, audio_hz, db):
+        rel = self.dial + audio_hz - self.tuned
         lo, hi = self.sdr_lo, self.sdr_lo + self.sdr_width
         d = max(lo - rel, rel - hi, 0.0)
-        through = db - min(80.0, d * 0.5)
-        return max(self.floor, through) + n
+        return db - min(80.0, d * 0.5)
+    def read_level(self):
+        n = self.rand.gauss(0, self.noise)
+        levels = [self.floor]
+        db = self.tone_out_db()
+        if db is not None:
+            levels.append(self._through_sdr(self.tone_hz, db))
+        fixed = getattr(self, "fixed", None)          # another tone going out, (audio Hz, dB)
+        if fixed is not None and self.keyed:
+            levels.append(self._through_sdr(*fixed))
+        return max(levels) + n
     # the loop
     def after(self, ms, fn):
         self.seq += 1; self.timers.append((self.now + ms, self.seq, fn))
@@ -187,5 +193,34 @@ def _():
             assert r["ok"], (seed, center0, sign, r["problem"])
             worst = max(worst, abs(s.audio_middle() - 1500))
     assert worst <= C.BFO_GOOD_HZ + 10, worst
+
+@case("a strong tone that doesn't follow ours (the station's 1500 Hz): refused, nothing written")
+def _():
+    assert C, "no BFOCalibration"
+    s = Sim(center0=1900)
+    s.fixed = (1500, 0.0)                          # 30 dB over our tones, always at 1500 Hz
+    r = s.run(C.BFOCalibration(s, s.bfo))
+    assert not r["ok"] and "stayed put" in r["problem"] and s.writes == [], r
+    assert s.keyed is False and s.tone_hz is None
+    assert any(t.startswith("follow check") for t in s.debug_log)
+
+@case("a tone stuck at its first frequency: refused (it doesn't follow)")
+def _():
+    assert C, "no BFOCalibration"
+    s = Sim(center0=1900)
+    real = s.tone
+    def stuck(hz):
+        if s.tone_hz is None or hz is None:
+            real(hz)
+    s.tone = stuck
+    r = s.run(C.BFOCalibration(s, s.bfo))
+    assert not r["ok"] and s.writes == [], r
+
+@case("a passband narrower than an SSB filter is refused")
+def _():
+    assert C, "no BFOCalibration"
+    s = Sim(center0=1500, width=300)
+    r = s.run(C.BFOCalibration(s, s.bfo))
+    assert not r["ok"] and "only" in r["problem"] and "wide" in r["problem"] and s.writes == [], r
 
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")

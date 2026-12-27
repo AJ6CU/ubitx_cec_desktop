@@ -441,6 +441,9 @@ BFO_BLIND_STEP_HZ = 600         # one edge out of reach: moved this far toward i
 BFO_MAX_CHANGE_HZ = 3000        # never further than this from where it started
 BFO_LIMITS = (11_048_000, 12_010_000)    # uBITX_Link.STORED_LIMITS["ssb_bfo"]
 BFO_MAX_ROUNDS = 5
+BFO_MIN_WIDTH_HZ = 1200         # narrower than this isn't an SSB crystal filter
+BFO_MOVE_HZ = 500               # the follow check moves the tone this far
+BFO_MOVE_DROP_DB = 10           # ... and the level where it was must fall this much
 READ_GAP_MS = 150               # two readings per tone, this far apart
 
 
@@ -530,7 +533,7 @@ class BFOCalibration(MasterCalibration):
             self.offset = self.dial + tone - sweep.center
             self._debug(f"tone {tone} Hz found; the SDR's passband middle is "
                         f"{self.offset:.0f} Hz above its tuning")
-            self._sweep_tones()
+            self._check_follows(tone, sweep.peak)
             return
         if self._clock >= MAX_KEY_MS:
             self._stop("the measurement took too long; the radio was unkeyed")
@@ -546,6 +549,48 @@ class BFOCalibration(MasterCalibration):
             sweep.feed(level)
             self._offset_probe(sweep, k, tone)
         self._wait(DWELL_MS, read)
+
+    def _check_follows(self, tone, level_found):
+        """
+        FIX (2026-12-26): DOES THE SIGNAL FOUND MOVE WITH THE TONE? At the
+        station a strong signal stayed at 1500 Hz while the tones swept, and the
+        "passband" measured was the SDR's own filter round it (252 Hz wide).
+        With the SDR on the tone, its level is read; the tone is moved
+        BFO_MOVE_HZ with the SDR left where it was, and the level there must
+        fall; then the SDR follows it, and the level is read there. All three
+        readings go to the trace.
+        """
+        moved = tone - BFO_MOVE_HZ if tone - BFO_MOVE_HZ >= 700 else tone + BFO_MOVE_HZ
+        self.io.sdr_tune(int(round(self.dial + tone - self.offset)))
+
+        def on_tone():
+            if self.cancelled:
+                return
+            at = self.io.read_level()
+            self.io.tone(moved)
+
+            def away():
+                if self.cancelled:
+                    return
+                left = self.io.read_level()
+                self.io.sdr_tune(int(round(self.dial + moved - self.offset)))
+
+                def followed():
+                    if self.cancelled:
+                        return
+                    there = self.io.read_level()
+                    self._debug(f"follow check: tone {tone} Hz read {at}; moved to {moved} Hz, "
+                                f"where it was {left}, where it went {there}")
+                    if None not in (at, left) and left > at - BFO_MOVE_DROP_DB:
+                        self._stop(f"a strong signal at {tone} Hz stayed put when the tone moved to "
+                                   f"{moved} Hz ({left} against {at}): something else is being "
+                                   f"transmitted -- another program playing into the radio's audio, "
+                                   f"or the SDR's audio fed back to it")
+                        return
+                    self._sweep_tones()
+                self._wait(DWELL_MS, followed)
+            self._wait(DWELL_MS, away)
+        self._wait(DWELL_MS, on_tone)
 
     def _sweep_tones(self, i=0, points=None):
         if self.cancelled:
@@ -631,6 +676,11 @@ class BFOCalibration(MasterCalibration):
             error = None
         else:
             center = (low + high) / 2.0
+            if high - low < BFO_MIN_WIDTH_HZ:
+                self._finish(False, f"the passband measured was only {high - low:.0f} Hz wide "
+                                    f"({low:.0f}-{high:.0f} Hz): that isn't the radio's SSB filter, "
+                                    f"so nothing was written")
+                return
             error = center - self.target
             self.errors.append(error)
             self.last.update(center_hz=center, width_hz=high - low)
