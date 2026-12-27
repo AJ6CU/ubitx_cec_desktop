@@ -65,6 +65,7 @@ Confirmed at the station 2026-12-17: read, write, restart, lock refusing at 14.3
 - CHIRP import straight into the radio's 20 memory slots (today: import as a set, then copy).
 - SDR++ Frequency Manager and Gqrx bookmark formats.
 - Possibly: "my bands" in the app (a subset the band box and warnings follow, on top of the radio's ≥5-band table) — Mark asked how to use only 20 and 40.
+- **Low priority (Mark, 2026-12-26): save the radio's operating state when the app exits.** KD8CEC 2.0's flash build doesn't save VFO A/B, the band spots or the tuning step (`SAVE_OPERATING_STATE` off); the app keeps them (item 17). A new Nextion-protocol command (after PTT's 22) would copy them into the RAM image and commit once, never while transmitting; the app sends it on close, before the port closes. One flash write per session; the radio used later without the app starts where the app left off. Older firmware ignores it. Meanwhile the Settings Editor notes that the stored VFOs may be out of date on that build.
 
 ## Not bugs, noted
 - NB has no effect on steady CW carriers, which is correct.
