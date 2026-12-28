@@ -203,4 +203,44 @@ def _():
     l._on_memory_written(str(780))
     assert "callsign" not in l._model.settings_pending, "not until the last piece"
 
+@case("a read asked for while the last one waits out its pace joins it: one request, no orphaned timer")
+def _():
+    # The station (2026-12-28): the calibration's SSB BFO read came just as the
+    # band table's read-back was pacing to its end; the same request went out
+    # twice and an orphaned timer raised an IndexError on the empty list.
+    needs("read_settings", "_setting_read_timed_out")
+    l, sent, _ = link()
+    pending, cancelled = {}, set()
+    def after(ms, f):
+        k = len(pending) + len(cancelled) + 1000
+        pending[k] = f
+        return k
+    def after_cancel(k):
+        pending.pop(k, None); cancelled.add(k)
+    l.root = types.SimpleNamespace(after=after, after_cancel=after_cancel)
+    def run_all():
+        while pending:
+            k = min(pending); pending.pop(k)()
+    l.read_settings(("display_option1",))
+    l._on_memory_reply("0c")                       # answered: its next send now pacing
+    l.read_settings(("smeter_levels",))            # asked for in that gap
+    first = [k for k in pending]                   # the pace timer (and nothing sent yet)
+    asked = lambda: [c for c in sent if c[1:3] == [0xE6, 0x00]]
+    assert asked() == [], ("sent at once, in a second sequence", asked())
+    pending.pop(first[0])()                        # the pace runs out: sent now
+    assert len(asked()) == 1, asked()
+    l._on_memory_reply("0a141e28323c4650")
+    run_all()                                      # time passes: no stray timeouts fire
+    assert len(asked()) == 1, ("sent twice", asked())
+    assert l._model.eeprom_settings["smeter_levels"] == [10, 20, 30, 40, 50, 60, 70, 80]
+    assert l._model.settings_state == "read", l._model.settings_state
+
+@case("a timeout with nothing outstanding does nothing")
+def _():
+    needs("_setting_read_timed_out")
+    l, sent, timers = link()
+    l._setting_requests = []
+    l._setting_read_timed_out()                    # no IndexError
+    assert sent == []
+
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")

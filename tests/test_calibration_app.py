@@ -355,4 +355,16 @@ def _():
     run(w)
     assert w.stored == [] and w.restarts == 0 and started == [True], (w.stored, started)
 
+@case("app: the SSB BFO not read: the master calibration stops and says so, nothing measured")
+def _():
+    w = app()
+    w.connection.read_settings = lambda names: None      # never answers
+    w.sdr.end_calibration = lambda: None
+    started, gave_up = [], []
+    w._calibration = SimpleNamespace(start=lambda: started.append(True))
+    w._calibration_bfo_first({"status": lambda t: None}, gave_up.append)
+    run(w)
+    assert started == [] and gave_up and "SSB BFO" in gave_up[0], (started, gave_up)
+    assert w._calibration is None and w.stored == []
+
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")

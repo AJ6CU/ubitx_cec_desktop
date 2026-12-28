@@ -2512,7 +2512,13 @@ class uBITX_Link:
         waits for them (tried again shortly)."""
         model = self._model
         names = tuple(names or self.SETTING_READS)
-        if model.settings_state == "reading" and getattr(self, "_setting_requests", None):
+        # FIX (2026-12-28): also while the next request is only waiting out its pace
+        # (_finish_setting_request): with the list empty for that moment, a read asked
+        # for then started a second sequence, the same request went out twice and a
+        # timer was orphaned -- an IndexError at the station.
+        if model.settings_state == "reading" and (getattr(self, "_setting_requests", None)
+                                                  or getattr(self, "_setting_paced", False)):
+            self.__dict__.setdefault("_setting_requests", [])
             queued = {n for n, _ in self._setting_requests}
             for name in names:
                 if name not in queued:
@@ -2539,6 +2545,7 @@ class uBITX_Link:
         self._send_next_setting_request()
 
     def _send_next_setting_request(self):
+        self._setting_paced = False
         requests = getattr(self, "_setting_requests", None)
         if not requests:
             self._model.settings_state = "read"
@@ -2547,11 +2554,15 @@ class uBITX_Link:
         name, command = requests[0]
         self.memoryQueue.append(name)
         self.sendCommandToMCU(bytes(command))
+        if getattr(self, "_setting_timer", None) is not None:     # FIX (2026-12-28): never two
+            self.root.after_cancel(self._setting_timer)
         self._setting_timer = self.root.after(CHANNEL_READ_TIMEOUT_MS,
                                               self._setting_read_timed_out)
 
     def _setting_read_timed_out(self):
         self._setting_timer = None
+        if not getattr(self, "_setting_requests", None):     # FIX (2026-12-28): nothing outstanding
+            return
         if self.memoryQueue:
             self.memoryQueue.pop()
         name = self._setting_requests[0][0]
@@ -2568,6 +2579,7 @@ class uBITX_Link:
         self._setting_requests.pop(0)
         self._setting_attempts = 0
         self._model.changed()
+        self._setting_paced = True          # FIX (2026-12-28): see read_settings
         self.root.after(CHANNEL_READ_PACE_MS, self._send_next_setting_request)
 
     def _on_setting_reply(self, value):

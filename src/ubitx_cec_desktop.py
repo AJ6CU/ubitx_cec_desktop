@@ -6778,7 +6778,19 @@ class UbitxCecDesktop(sCTk):
         def checked(bfo):
             if getattr(self, "_calibration", None) is not cal:
                 return
-            if bfo is None or calibration.bfo_valid(bfo):
+            console.debug("rig", f"[cal] the SSB BFO in the radio: {bfo}")
+            if bfo is None:
+                # FIX (2026-12-28): not read -- say so, don't measure blind (at the
+                # station a lost read let it start on the unset BFO)
+                self._calibration = None
+                try:
+                    self.sdr.end_calibration()
+                except Exception:
+                    pass
+                give_up("The radio didn't send its SSB BFO, which the master calibration "
+                        "checks first. Try again.")
+                return
+            if calibration.bfo_valid(bfo):
                 self.after(CAL_MODE_SETTLE_MS, cal.start)
                 return
             default = calibration.BFO_FIRMWARE_DEFAULTS[0]
