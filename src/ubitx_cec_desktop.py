@@ -6769,6 +6769,52 @@ class UbitxCecDesktop(sCTk):
             self.after(CAL_MODE_SETTLE_MS, self._calibration.start)
         self._calibration_read(got, what["setting"])
 
+    def _calibration_other_board(self, dialog, result):
+        """
+        FIX (2026-12-28): A V3/V4's DEFAULT, IF A V5/V6's FOUND NO CARRIER. The SSB
+        BFO set first (see _calibration_bfo_first) is a V5/V6's; on a V3/V4, whose
+        filter is near 12 MHz, the carrier then vanishes. So once: the V3/V4's
+        default (11,996,500) and the measurement again. If that finds none either,
+        the V5/V6's is put back and the window says both were tried. True while
+        this is under way (the window isn't finished yet).
+        """
+        cal = getattr(self, "_calibration", None)
+        no_carrier = (not result.get("ok")) and "no carrier" in str(result.get("problem"))
+        defaults = calibration.BFO_FIRMWARE_DEFAULTS
+        if cal is None or getattr(cal, "kind", "") != "master" or not no_carrier:
+            return False
+        if result.get("bfo_set") == defaults[0] and not getattr(cal, "other_board", False):
+            other = defaults[1]
+            console.debug("rig", f"[cal] no carrier with the SSB BFO at {defaults[0]} (a "
+                                 f"V5/V6's): trying {other} (a V3/V4's)")
+            dialog["status"](f"No carrier with the SSB BFO at {defaults[0]}, a uBITX V5/V6's: "
+                             f"trying {other}, a V3/V4's, and restarting the radio…")
+            again = calibration.MasterCalibration(self._calibration_io(dialog), result["old_cal"])
+            again.kind, again.bfo_set, again.other_board = "master", other, True
+            self._calibration = again
+
+            def written(ok):
+                if getattr(self, "_calibration", None) is not again:
+                    return
+                if not ok:
+                    again._finish(False, "the radio did not take the SSB BFO")
+                    return
+                self.after(CAL_MODE_SETTLE_MS, again.start)
+            self._write_calibration(other, written, "ssb_bfo")
+            return True
+        if getattr(cal, "other_board", False) and not getattr(cal, "put_back", False):
+            # Neither board's: the V5/V6's back, and said.
+            cal.put_back = True
+            back = defaults[0]
+            result["problem"] = (f"{result['problem']}. No carrier with either board's SSB BFO "
+                                 f"({defaults[0]} or {defaults[1]}), so it isn't the BFO: check "
+                                 f"the connections. The SSB BFO was put back to {back}")
+            result["bfo_set"] = back
+            dialog["status"](f"Putting the SSB BFO back to {back}…")
+            self._write_calibration(back, lambda ok: self._calibration_done(dialog, result), "ssb_bfo")
+            return True
+        return False
+
     def _calibration_bfo_first(self, dialog, give_up):
         """
         FIX (2026-12-28): THE MASTER CALIBRATION NEEDS A SENSIBLE SSB BFO. It
@@ -6828,6 +6874,8 @@ class UbitxCecDesktop(sCTk):
             player.close()
 
     def _calibration_done(self, dialog, result):
+        if self._calibration_other_board(dialog, result):
+            return
         kind = getattr(self._calibration, "kind", "master") if self._calibration else "master"
         self._calibration = None
         self._close_tone_player()           # FIX (2026-12-26)

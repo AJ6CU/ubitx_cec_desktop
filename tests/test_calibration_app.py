@@ -126,7 +126,7 @@ APP = "ubitx_cec_desktop.py"
 C = consts(APP, ["CAL_READ_WAIT_MS", "CAL_WRITE_WAIT_MS", "CAL_RESTART_WAIT_MS",
                  "CAL_POLL_MS", "CAL_MODE_SETTLE_MS"])
 APP_NAMES = ("_calibration_problem", "_write_calibration", "_calibration_read",
-             "_calibration_text", "_bfo_text", "_calibration_bfo_first")
+             "_calibration_text", "_bfo_text", "_calibration_bfo_first", "_calibration_other_board")
 
 def app(**model):
     import calibration as calibration_module
@@ -379,5 +379,69 @@ def _():
     w._calibration_bfo_first({"status": lambda t: None}, gave_up.append)
     run(w)
     assert gave_up == [] and w.stored == [("ssb_bfo", 11_056_500)] and started == [True], (gave_up, w.stored)
+
+class FakeMaster:
+    def __init__(self, io, cal):
+        self.io, self.cal, self.started = io, cal, False
+    def start(self):
+        self.started = True
+    def _finish(self, ok, problem):
+        self.finished = (ok, problem)
+
+def board_app():
+    import calibration as calmod
+    w = app()
+    w._calibration_io = lambda dialog: "io"
+    w.done = []
+    w._calibration_done = lambda dialog, result: w.done.append(result)
+    real = calmod.MasterCalibration
+    calmod.MasterCalibration = FakeMaster
+    return w, lambda: setattr(calmod, "MasterCalibration", real)
+
+NO_CARRIER = "no carrier found (strongest -50.0 dB, noise -59.0 dB; it must stand 12 dB above the noise) (USB sweep)"
+
+@case("app: no carrier with the V5/V6's default BFO: the V3/V4's (11,996,500) set and measured again")
+def _():
+    w, undo = board_app()
+    try:
+        w._calibration = SimpleNamespace(kind="master")
+        said = []
+        taken = w._calibration_other_board({"status": said.append},
+                                           {"ok": False, "problem": NO_CARRIER, "old_cal": -1,
+                                            "bfo_set": 11_056_500})
+        run(w)
+        assert taken is True and w.stored == [("ssb_bfo", 11_996_500)], (taken, w.stored)
+        again = w._calibration
+        assert isinstance(again, FakeMaster) and again.started and again.bfo_set == 11_996_500, again
+        assert any("V3/V4" in t for t in said), said
+    finally:
+        undo()
+
+@case("app: no carrier with either board's default: the V5/V6's put back, and the window says why")
+def _():
+    w, undo = board_app()
+    try:
+        w._calibration = SimpleNamespace(kind="master", other_board=True)
+        result = {"ok": False, "problem": NO_CARRIER, "old_cal": -1, "bfo_set": 11_996_500}
+        assert w._calibration_other_board({"status": lambda t: None}, result) is True
+        run(w)
+        assert w.stored == [("ssb_bfo", 11_056_500)] and w.done, (w.stored, w.done)
+        assert "either board" in w.done[0]["problem"] and "check the connections" in w.done[0]["problem"]
+    finally:
+        undo()
+
+@case("app: a finished or other calibration isn't touched")
+def _():
+    w, undo = board_app()
+    try:
+        w._calibration = SimpleNamespace(kind="master")
+        assert w._calibration_other_board({"status": lambda t: None},
+                                          {"ok": True, "problem": None, "bfo_set": 11_056_500}) is False
+        w._calibration = SimpleNamespace(kind="bfo")
+        assert w._calibration_other_board({"status": lambda t: None},
+                                          {"ok": False, "problem": NO_CARRIER, "bfo_set": 11_056_500}) is False
+        assert w.stored == []
+    finally:
+        undo()
 
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")

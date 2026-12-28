@@ -712,6 +712,17 @@ def search_candidates(limits, skip=None):
     return out
 
 
+def unset_candidates():
+    """FIX (2026-12-28): for an unset BFO, where to look: each board's default
+    first (V5/V6, then V3/V4), then the rest of the V5/V6 range, then the V3/V4
+    default's neighbours."""
+    v56, v34 = BFO_FIRMWARE_LIMITS
+    d56, d34 = BFO_FIRMWARE_DEFAULTS
+    rest56 = [c for c in search_candidates(v56) if c != d56]
+    near34 = [c for c in search_candidates(v34) if c != d34][:2]
+    return [d56, d34] + rest56 + near34
+
+
 def passband_edges(points, edge_db=BFO_EDGE_DB):
     """
     The edges of a measured passband: points are (audio Hz, level), in order
@@ -795,9 +806,19 @@ class BFOCalibration(MasterCalibration):
 
     # -- the quick check and the search (FIX 2026-12-27) ---------------------
     def _quick_first(self, boosted=False):
-        if not self.stored_valid and not boosted:
-            self._debug(f"the stored SSB BFO {self.old_cal} is outside what the firmware "
-                        f"accepts: the radio runs on {self.cal}")
+        if not self.stored_valid:
+            # FIX (2026-12-28): UNSET, SO WRITE A KNOWN VALUE BEFORE MEASURING. What the
+            # radio runs on then depends on its board: the firmware's fallback is
+            # 11,052,000 on a V5/V6, 11,997,000 on a V3/V4, and nothing tells which.
+            # Measuring from an assumed value would put corrections on the wrong
+            # one. So the search starts at once, at each board's default in turn.
+            why = f"the stored SSB BFO ({self.old_cal}) isn't a usable value"
+            self._debug(f"{why}: setting a known one first")
+            self.io.progress("The SSB BFO isn't set: trying each board's default…")
+            self.search_reason = why
+            self._candidates = unset_candidates()
+            self._search_next()
+            return
         self._quick(lambda verdict: self._after_quick_first(verdict, boosted))
 
     def _quick(self, then):
@@ -912,14 +933,17 @@ class BFOCalibration(MasterCalibration):
         kind, heard, _ = verdict
         if kind == "usb" and heard >= 2:
             self.searched = self.start_cal = self.cal
+            self.limits = bfo_limits(self.cal)      # FIX (2026-12-28): a V3/V4's, if found there
             self._debug(f"the crystal filter found with SSB BFO {self.cal}")
             self._measure_from_here()
             return
         self._search_next()
 
     def _search_failed(self):
-        back_to = self.old_cal if self.stored_valid else bfo_default(self.cal)
+        back_to = self.old_cal if self.stored_valid else BFO_FIRMWARE_DEFAULTS[0]
         lo, hi = self.limits
+        if not self.stored_valid:
+            lo, hi = BFO_FIRMWARE_LIMITS[0][0], f"{BFO_FIRMWARE_LIMITS[0][1]} (and a V3/V4's default)"
         problem = (f"{self.search_reason}, and no SSB BFO from {lo} to {hi} let the tones "
                    f"through in USB. Check the audio cable and the sound device chosen, and "
                    f"its output volume. (That range is a uBITX V5/V6's; a V3/V4 has a 12 MHz "

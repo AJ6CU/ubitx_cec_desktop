@@ -375,4 +375,22 @@ def _():
     assert not r["ok"] and "changed by" in r["problem"] and "loose pickup" in r["problem"], r
     assert s.keyed is False and s.tone_hz is None
 
+@case("an unset BFO on a V3/V4 (12 MHz filter; its firmware runs on 11,997,000): found and centred there")
+def _():
+    assert C, "no BFOCalibration"
+    f_mid = 11_996_500 + 1700                       # at its default the middle is 1700 Hz
+    s = Sim(bfo=11_997_000, center0=f_mid - 11_997_000, width=2400)
+    r = s.run(C.BFOCalibration(s, 0xFFFFFFFF))
+    assert r["ok"] and abs(s.audio_middle() - 1500) <= C.BFO_GOOD_HZ + 10, (r, s.audio_middle())
+    assert 11_990_000 <= r["new_cal"] <= 12_010_000 and r["searched"] == 11_996_500, r
+    assert s.writes[:2] == [11_056_500, 11_996_500], s.writes[:3]
+
+@case("an unset BFO is never measured from an assumed value: a known one is written first")
+def _():
+    assert C, "no BFOCalibration"
+    s = Sim(bfo=11_056_500, center0=1600)           # would even pass a quick check as it is
+    r = s.run(C.BFOCalibration(s, 0xFFFFFFFF))
+    assert s.writes and s.writes[0] == 11_056_500, s.writes
+    assert r["ok"], r
+
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")
