@@ -164,4 +164,10 @@ def _():
     part = src[i:i + 1200]
     assert re.search(r"try:\s+self\._read_pass\(\)\s+except \(OSError, serial\.SerialException\)", part), part[:500]
 
+@case("an empty callsign (a fresh chip has none) is a report, not 'no value'")
+def _():
+    src = open("ubitx_link.py").read()
+    line = next(l for l in src.split("\n") if "len(self._extract_value(buffer, 10, len(buffer) - 3)) < 1" in l)
+    assert 'command != "sc"' in line, line
+
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")

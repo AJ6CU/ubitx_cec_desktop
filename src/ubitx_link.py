@@ -600,7 +600,9 @@ class uBITX_Link:
                 _unreadable("neither txt nor val", buffer)
             elif buffer[9] != '=':
                 _unreadable("no =", buffer)
-            elif len(self._extract_value(buffer, 10, len(buffer) - 3)) < 1:
+            elif len(self._extract_value(buffer, 10, len(buffer) - 3)) < 1 and command != "sc":
+                # FIX (2026-12-28): an empty callsign ("sc") is no callsign -- a fresh
+                # chip's -- not an unreadable report.
                 _unreadable("no value", buffer)
             elif 'val' in self._extract_value(buffer, 10, len(buffer) - 3):
                 _unreadable("the value looks like val", buffer)

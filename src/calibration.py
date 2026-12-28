@@ -597,6 +597,8 @@ class MasterCalibration:
                   "new_cal": self.cal, "errors": list(self.errors),
                   "rounds": self.rounds}
         result.update(self.last)
+        if getattr(self, "bfo_set", None):          # FIX (2026-12-28): set by the app first
+            result["bfo_set"] = self.bfo_set
         self.io.finish(result)
 
 

@@ -126,10 +126,11 @@ APP = "ubitx_cec_desktop.py"
 C = consts(APP, ["CAL_READ_WAIT_MS", "CAL_WRITE_WAIT_MS", "CAL_RESTART_WAIT_MS",
                  "CAL_POLL_MS", "CAL_MODE_SETTLE_MS"])
 APP_NAMES = ("_calibration_problem", "_write_calibration", "_calibration_read",
-             "_calibration_text", "_bfo_text")
+             "_calibration_text", "_bfo_text", "_calibration_bfo_first")
 
 def app(**model):
-    ns = dict(C, console=quiet, SIGNAL="signal")
+    import calibration as calibration_module
+    ns = dict(C, console=quiet, SIGNAL="signal", calibration=calibration_module)
     fns = lift(APP, "UbitxCecDesktop", APP_NAMES, ns)
     W = type("W", (), {k: v for k, v in fns.items() if k not in ("_calibration_text", "_bfo_text")})
     W._calibration_text = staticmethod(fns["_calibration_text"])
@@ -330,5 +331,28 @@ def _():
     body = open(APP).read()
     assert "RTL-SDR Blog V3, V4 or" in body and "loose end" in body
     assert "One with a TCXO (RSPdx, Airspy HF+) is" not in body
+
+@case("app: a master calibration on a fresh chip sets the SSB BFO to the firmware's default first")
+def _():
+    w = app(eeprom_settings={"ssb_bfo": 0xFFFFFFFF})
+    started, said = [], []
+    cal = SimpleNamespace(start=lambda: started.append(True))
+    w._calibration = cal
+    w._calibration_bfo_first({"status": said.append}, lambda text: said.append(("gave up", text)))
+    run(w)
+    assert w.stored == [("ssb_bfo", 11_056_500)] and w.restarts == 1 and started == [True], (w.stored, started)
+    assert cal.bfo_set == 11_056_500 and any("isn't set" in str(t) for t in said), said
+    text = w._calibration_text({"kind": "master", "ok": True, "old_cal": -1, "new_cal": -54579,
+                                "errors": [-870.0, 0.5], "dial_hz": 14005600, "bfo_set": 11_056_500})
+    assert "Run the SSB BFO calibration next" in text, text
+
+@case("app: a sensible SSB BFO is left alone")
+def _():
+    w = app(eeprom_settings={"ssb_bfo": 11_055_743})
+    started = []
+    w._calibration = SimpleNamespace(start=lambda: started.append(True))
+    w._calibration_bfo_first({"status": lambda t: None}, lambda t: None)
+    run(w)
+    assert w.stored == [] and w.restarts == 0 and started == [True], (w.stored, started)
 
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")

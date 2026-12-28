@@ -6756,8 +6756,52 @@ class UbitxCecDesktop(sCTk):
             else:
                 self._calibration = calibration.MasterCalibration(io, value)
             self._calibration.kind = kind
+            if kind == "master":
+                self._calibration_bfo_first(dialog, give_up)
+                return
             self.after(CAL_MODE_SETTLE_MS, self._calibration.start)
         self._calibration_read(got, what["setting"])
+
+    def _calibration_bfo_first(self, dialog, give_up):
+        """
+        FIX (2026-12-28): THE MASTER CALIBRATION NEEDS A SENSIBLE SSB BFO. It
+        measures the leftover carrier, which is the BFO leaking through, and the
+        crystal filter cuts it hard when the BFO is far from it. On a fresh chip
+        (0xFF stored; the firmware runs on 11,052,000, about 5 kHz from Mark's
+        filter) the carrier stood only 10 dB over the noise and wasn't found. A
+        stored SSB BFO the firmware doesn't accept is set to its default first
+        (11,056,500 on a V5/V6), with a restart; the SSB BFO calibration then
+        finishes the job.
+        """
+        cal = self._calibration
+
+        def checked(bfo):
+            if getattr(self, "_calibration", None) is not cal:
+                return
+            if bfo is None or calibration.bfo_valid(bfo):
+                self.after(CAL_MODE_SETTLE_MS, cal.start)
+                return
+            default = calibration.BFO_FIRMWARE_DEFAULTS[0]
+            console.debug("rig", f"[cal] the stored SSB BFO {bfo} isn't one the firmware "
+                                 f"accepts: set to {default} first")
+            dialog["status"](f"The radio's SSB BFO isn't set ({bfo}): setting it to {default} "
+                             f"first, and restarting the radio…")
+            cal.bfo_set = default
+
+            def written(ok):
+                if getattr(self, "_calibration", None) is not cal:
+                    return
+                if not ok:
+                    self._calibration = None
+                    try:
+                        self.sdr.end_calibration()
+                    except Exception:
+                        pass
+                    give_up("The radio didn't take the SSB BFO. Try again.")
+                    return
+                self.after(CAL_MODE_SETTLE_MS, cal.start)
+            self._write_calibration(default, written, "ssb_bfo")
+        self._calibration_read(checked, "ssb_bfo")
 
     def _close_tone_player(self):
         player, self._tone_player = getattr(self, "_tone_player", None), None
@@ -6791,6 +6835,10 @@ class UbitxCecDesktop(sCTk):
         errors = result.get("errors") or []
         dial = result.get("dial_hz")
         lines = []
+        if result.get("bfo_set"):
+            # FIX (2026-12-28): see _calibration_bfo_first
+            lines.append(f"The SSB BFO wasn't set, so it was set to {result['bfo_set']} first. "
+                         f"Run the SSB BFO calibration next.")
         if errors and dial:
             first = errors[0]
             lines.append(f"The carrier was {first:+.0f} Hz from the dial at "
