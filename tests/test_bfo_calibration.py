@@ -29,7 +29,8 @@ class Sim:
     up), -1 the other way; width: the filter's width; skirt: dB per Hz."""
     def __init__(self, bfo=11_057_125, center0=1900, width=2400, sign=+1, skirt=0.15,
                  dial=14_200_000, sdr_lo=150, sdr_width=500, tone_db=-30.0, floor=-95.0,
-                 noise=0.3, seed=2, audio_ok=True, write_ok=True, gain=50.0):
+                 noise=0.3, seed=2, audio_ok=True, write_ok=True, gain=50.0,
+                 carrier_db=None, switch_dbfs=None):
         self.bfo, self.sign, self.width, self.skirt = bfo, sign, width, skirt
         # the filter's middle in IF terms, fixed by where the passband starts
         self.f_mid = bfo + sign * center0
@@ -40,6 +41,11 @@ class Sim:
         # tone's level -- a centre0 below 0 puts the filter on the far side of
         # the BFO: the wrong sideband, as Mark's radio was.
         self.gain, self.width_now, self.tone_lvl = gain, sdr_width, -26.0
+        # FIX (2026-12-28): the radio's leftover carrier on the dial (keyed, dB at
+        # gain 50), and an RF-sensing T/R switch: it switches over once a tone at
+        # switch_dbfs or louder plays while keyed, until unkeyed; before that the
+        # SDR hears the radio 60 dB stronger.
+        self.carrier_db, self.switch_dbfs, self.switched = carrier_db, switch_dbfs, False
         self.keyed = False; self.tone_hz = None; self.tuned = None; self.sdrmode = None
         self.timers = []; self.now = 0; self.seq = 0; self.writes = []; self.result = None
         self.debug_log = []; self.tone_log = []; self.key_ms = 0; self._key_at = None
@@ -69,6 +75,7 @@ class Sim:
     def key(self, on):
         if on and not self.keyed: self._key_at = self.now
         if not on and self.keyed: self.key_ms = max(self.key_ms, self.now - self._key_at)
+        if not on: self.switched = False
         self.keyed = on
     def tone(self, hz): self.tone_hz = hz; self.tone_log.append(hz)
     def write_bfo(self, value, then):
@@ -88,7 +95,15 @@ class Sim:
     def read_level(self):
         n = self.rand.gauss(0, self.noise)
         levels = [self.floor + (0.1 * (self.gain - 50.0) if self.gain is not None else 0.0)]
-        for rf, db in self.tone_outs():
+        outs = list(self.tone_outs())
+        if self.carrier_db is not None and self.keyed:
+            outs.append((0, self.carrier_db + self._gain_db()))
+        if self.switch_dbfs is not None and self.keyed:
+            if self.tone_hz and self.audio_ok and self.tone_lvl >= self.switch_dbfs:
+                self.switched = True
+            if not self.switched:
+                outs = [(rf, db + 60.0) for rf, db in outs]
+        for rf, db in outs:
             levels.append(self._through_sdr(rf, db))
         fixed = getattr(self, "fixed", None)          # another tone going out, (audio Hz, dB)
         if fixed is not None and self.keyed:
@@ -189,7 +204,9 @@ def _():
     assert C, "no BFOCalibration"
     s = Sim(center0=1900)
     s.run(C.BFOCalibration(s, s.bfo))
-    assert s.key_ms < 40_000, s.key_ms
+    # FIX (2026-12-28): the whole-span sweep and the carrier checks: under 60 s,
+    # well inside MAX_KEY_MS (the tones are well under a watt, into a dummy load)
+    assert s.key_ms < 60_000, s.key_ms
     assert sum(t.startswith("tone ") and t.endswith(("dB", "")) for t in s.debug_log) >= len(C.BFO_TONES)
     assert any(t.startswith("round 1: passband") for t in s.debug_log), s.debug_log[-3:]
 
@@ -333,5 +350,29 @@ def _():
     cal._judge_follow(2000, 1500, -49.0, -36.0, -36.0, -49.0, -49.0)   # Mark's: -36 against -36
     assert s.result and not s.result["ok"] and "too weak" in s.result["problem"], s.result
     assert "stayed put" not in s.result["problem"] and s.writes == []
+
+@case("the leftover carrier at the low tones (Mark, 2026-12-28): left out, not taken for the passband")
+def _():
+    assert C, "no BFOCalibration"
+    s = Sim(center0=1900, carrier_db=-20.0)          # 10 dB over the tones
+    r = s.run(C.BFOCalibration(s, s.bfo))
+    assert r["ok"] and abs(s.audio_middle() - 1500) <= C.BFO_GOOD_HZ + 10, (r, s.audio_middle())
+    assert any("left out" in t for t in s.debug_log)
+
+@case("too strong: the SDR's gain turned down first, the tone kept (an RF-sensing switch needs it)")
+def _():
+    assert C, "no BFOCalibration"
+    s = Sim(center0=1900, tone_db=-40.0)              # 55 dB over the noise
+    r = s.run(C.BFOCalibration(s, s.bfo))
+    assert r["ok"] and s.tone_lvl == -26.0 and s.gain < 50.0, (r, s.tone_lvl, s.gain)
+
+@case("an RF-sensing T/R switch not switching once the tone is quieter: stopped, said")
+def _():
+    assert C, "no BFOCalibration"
+    # no gain to set, so the strong tone is turned down -- below what trips the switch
+    s = Sim(center0=1900, tone_db=-20.0, gain=None, switch_dbfs=-35.0)
+    r = s.run(C.BFOCalibration(s, s.bfo))
+    assert not r["ok"] and "changed by" in r["problem"] and "loose pickup" in r["problem"], r
+    assert s.keyed is False and s.tone_hz is None
 
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")

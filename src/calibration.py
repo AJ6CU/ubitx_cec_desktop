@@ -73,6 +73,15 @@ TONE_LEVEL_START_DB = -26.0 # of full scale
 TONE_LEVEL_MIN_DB = -50.0
 TONE_LEVEL_MAX_DB = -8.0
 TONE_STEP_DB = 6.0
+# FIX (2026-12-28): THE SIGNAL PATH MUST STAY PUT. The same signal reading this
+# much differently from one round to the next, with nothing changed but a small
+# correction, means the path to the SDR changed -- at the station an RF-sensing
+# T/R switch that switched over in one round and not the next (60 dB apart).
+LEVEL_JUMP_DB = 20
+PATH_CHANGED = ("the signal reaching the SDR changed by {jump:.0f} dB from one round to "
+                "the next, so the measurement can't be trusted. A T/R switch that senses "
+                "RF may not switch over at this low power: calibrate with the SDR on a "
+                "loose pickup near the dummy load instead (see Help)")
 
 
 def new_calibration(cal, dial_hz, carrier_hz):
@@ -145,37 +154,40 @@ class CarrierSweep:
             self._feed_coarse(hz, level)
 
     def _feed_coarse(self, hz, level):
+        # FIX (2026-12-28): THE WHOLE SPAN FIRST, THEN THE STRONGEST REGION. At the
+        # station a strong carrier made a bump through the edge of the SDR's
+        # filter 600 Hz before the carrier itself; the noise had been read on that
+        # bump's rising side, the bump looked 13 dB over it, and was taken for the
+        # carrier (+507 Hz, a 36 ppm calibration written). Now the noise is the
+        # quietest quarter of the whole sweep, and the carrier the region round
+        # the strongest reading.
         self.coarse.append((hz, level))
-        levels = [l for _, l in self.coarse]
-        if len(levels) < FLOOR_READS:
+        if abs(hz - self.start) < self.span:
             self._next = hz + self.direction * self.step
             return
-        if self.floor is None:
-            self.floor = sorted(levels[:FLOOR_READS])[FLOOR_READS // 2]
-        inside = [l for l in levels if l >= self.floor + MIN_CONTRAST_DB]
-        if inside:
-            self.peak = max(levels)
-            threshold = (self.peak + self.floor) / 2.0
-            if level < threshold and levels.index(self.peak) < len(levels) - 1:
-                self._start_fine(threshold)
-                return
-        if abs(hz - self.start) >= self.span:
-            # FIX (2026-12-26): with the levels, so a weak carrier can be told from none
-            levels_said = (f"strongest {max(levels):.1f} dB, noise {self.floor:.1f} dB; "
-                           f"it must stand {MIN_CONTRAST_DB} dB above the noise")
-            self._fail(f"no carrier found ({levels_said})" if not inside else
-                       f"the carrier never left the SDR's passband ({levels_said})")
-            return
-        self._next = hz + self.direction * self.step
-
-    def _start_fine(self, threshold):
-        self.threshold = threshold
         pts = self.coarse
-        first = next(i for i, (_, l) in enumerate(pts) if l >= threshold)
-        last = max(i for i, (_, l) in enumerate(pts) if l >= threshold)
+        levels = [l for _, l in pts]
+        self.floor = sorted(levels)[len(levels) // 4]
+        self.peak = max(levels)
+        levels_said = (f"strongest {self.peak:.1f} dB, noise {self.floor:.1f} dB; "
+                       f"it must stand {MIN_CONTRAST_DB} dB above the noise")
+        if self.peak < self.floor + MIN_CONTRAST_DB:
+            self._fail(f"no carrier found ({levels_said})")
+            return
+        threshold = (self.peak + self.floor) / 2.0
+        top = levels.index(self.peak)
+        first = last = top
+        while first > 0 and levels[first - 1] >= threshold:
+            first -= 1
+        while last < len(levels) - 1 and levels[last + 1] >= threshold:
+            last += 1
         if first == 0:
             self._fail("the carrier was already in the SDR's passband at the start")
             return
+        if last == len(levels) - 1:
+            self._fail(f"the carrier never left the SDR's passband ({levels_said})")
+            return
+        self.threshold = threshold
         self.brackets = [[pts[first - 1], pts[first]], [pts[last + 1], pts[last]]]
         self._fine_next()
 
@@ -231,6 +243,7 @@ class MasterCalibration:
         self._gain_tried = False
         self.tone_db = None
         self.level_floor = None
+        self._round_peak = None         # FIX (2026-12-28): see LEVEL_JUMP_DB
         self.errors = []
         self.rounds = 0
         self.cancelled = False
@@ -403,11 +416,15 @@ class MasterCalibration:
         move = None
         if steps < LEVEL_MAX_STEPS:
             if contrast > LEVEL_HIGH_DB:
-                # too strong: the tone down first (less power), then the gain
-                if can_tone and self.tone_db - TONE_STEP_DB >= TONE_LEVEL_MIN_DB:
-                    move = ("tone", self.tone_db - TONE_STEP_DB)
-                elif gain and gain[0] > gain[1]:
+                # too strong: FIX (2026-12-28) the SDR's gain down first, the tone
+                # only once the gain is at its lowest. Turning the tone down left the
+                # radio's leftover carrier (which doesn't follow it) 14 dB over the
+                # tones at the station, and the tones' power under what an
+                # RF-sensing T/R switch needs to switch over.
+                if gain and gain[0] > gain[1]:
                     move = ("gain", max(gain[1], gain[0] - step))
+                elif can_tone and self.tone_db - TONE_STEP_DB >= TONE_LEVEL_MIN_DB:
+                    move = ("tone", self.tone_db - TONE_STEP_DB)
             elif contrast < LEVEL_LOW_DB:
                 # too weak: the gain up first (no more power), then the tone
                 if gain and gain[0] < gain[2]:
@@ -503,7 +520,20 @@ class MasterCalibration:
             self._measured()
         self.io.after(KEY_SETTLE_MS + DWELL_MS, read)
 
+    def _path_jumped(self, peak):
+        """FIX (2026-12-28): True (and finished) if this round's peak is
+        LEVEL_JUMP_DB or more from the last round's."""
+        last, self._round_peak = self._round_peak, peak
+        if last is not None and peak is not None and abs(peak - last) >= LEVEL_JUMP_DB:
+            self._debug(f"round {self.rounds}: the peak read {peak:.1f}, last round {last:.1f}")
+            self._unkey()
+            self._finish(False, PATH_CHANGED.format(jump=abs(peak - last)))
+            return True
+        return False
+
     def _measured(self):
+        if self._path_jumped(max(sw.peak for sw in self._sweeps if sw.peak is not None)):
+            return
         carrier, offset = carrier_from(*self._results)
         error = carrier - self.dial
         self.errors.append(error)
@@ -636,6 +666,15 @@ BFO_MOVE_HZ = 500               # the follow check moves the tone this far
 BFO_MOVE_DROP_DB = 10           # ... and the level where it was must fall this much
 BFO_FOLLOW_CONTRAST_DB = 20     # the follow check judges only a tone this far above the noise
 READ_GAP_MS = 150               # two readings per tone, this far apart
+# FIX (2026-12-28): THE LOW TONES AGAINST THE CARRIER ALONE. With the SDR's
+# window on a tone below about 600 Hz, the radio's leftover carrier on the dial
+# is in the window too: at the station it read as much as the tones, and was
+# taken for the passband. Those tones are read again with the tone off; a tone
+# not BFO_CARRIER_CLEAR_DB over the carrier alone is left out.
+BFO_CARRIER_GUARD_HZ = 600
+BFO_TONE_SPAN_HZ = 2300         # the sweep for a tone: from 1100 Hz above it, this far down ...
+BFO_TONE_CLEAR_HZ = 100         # ... but never tuned below the dial + this
+BFO_CARRIER_CLEAR_DB = 6
 
 
 def bfo_limits(bfo):
@@ -906,7 +945,10 @@ class BFOCalibration(MasterCalibration):
             return
         tone = BFO_OFFSET_TONES[k]
         self.io.tone(tone)
-        self._offset_probe(CarrierSweep(self.dial + tone, "USB"), k, tone)
+        # FIX (2026-12-28): the sweep for a tone stops short of the dial, where the
+        # radio's leftover carrier is -- the strongest region could be that.
+        span = min(BFO_TONE_SPAN_HZ, tone + START_BEYOND_HZ - BFO_TONE_CLEAR_HZ)
+        self._offset_probe(CarrierSweep(self.dial + tone, "USB", span=span), k, tone)
 
     def _offset_probe(self, sweep, k, tone):
         if self.cancelled:
@@ -1056,9 +1098,25 @@ class BFOCalibration(MasterCalibration):
                     self._stop("the SDR gave no signal reading")
                     return
                 level = sum(got) / len(got)
-                self._debug(f"tone {tone} Hz: {level:.1f}")
-                points.append((tone, level))
-                self._sweep_tones(i + 1, points)
+                if tone >= BFO_CARRIER_GUARD_HZ:
+                    self._debug(f"tone {tone} Hz: {level:.1f}")
+                    points.append((tone, level))
+                    self._sweep_tones(i + 1, points)
+                    return
+                self.io.tone(None)
+
+                def alone():
+                    if self.cancelled:
+                        return
+                    carrier = self.io.read_level()
+                    if carrier is not None and level < carrier + BFO_CARRIER_CLEAR_DB:
+                        self._debug(f"tone {tone} Hz: {level:.1f}, the carrier alone "
+                                    f"{carrier:.1f}: left out")
+                    else:
+                        self._debug(f"tone {tone} Hz: {level:.1f} (the carrier alone {carrier})")
+                        points.append((tone, level))
+                    self._sweep_tones(i + 1, points)
+                self._wait(DWELL_MS, alone)
             self._wait(READ_GAP_MS, second)
         self._wait(DWELL_MS, first)
 
@@ -1089,8 +1147,13 @@ class BFOCalibration(MasterCalibration):
         return BFO_SLOPE
 
     def _analyse(self, points):
+        if not points:
+            self._finish(False, "no tone stood clear of the radio's leftover carrier")
+            return
         low, high, peak, threshold = passband_edges(points)
         floor = min(l for _, l in points)
+        if self._path_jumped(peak):
+            return
         self.last = {"low_hz": low, "high_hz": high, "target_hz": self.target,
                      "response": list(points)}
         if peak - floor < MIN_CONTRAST_DB:

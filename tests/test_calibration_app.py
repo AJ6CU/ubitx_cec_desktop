@@ -316,4 +316,19 @@ def _():
     l.calibration_mode("USB", 3000); l.calibration_mode("LSB")
     assert ("mode", "USB", 3000) in l.calls and ("mode", "LSB", 500) in l.calls, l.calls
 
+@case("the window: a CW BFO copy after a good SSB BFO, read before it's written")
+def _():
+    body = open(APP).read()
+    i = body.index("def copy_to_cw():"); j = body.index("def start_or_stop", i) if "def start_or_stop" in body[i:] else i + 4000
+    part = body[i:i + 2500]
+    assert '_calibration_read(got, "cw_bfo")' in part and '_write_calibration(value, back, "cw_bfo")' in part, part[:400]
+    assert part.index('_calibration_read(got, "cw_bfo")') > part.index("def got(current)")
+    assert 'r.get("kind") == "bfo" and r.get("ok")' in body and "cw_copy.pack(" in body
+
+@case("the words: any SDR with a TCXO, and the loose pickup")
+def _():
+    body = open(APP).read()
+    assert "RTL-SDR Blog V3, V4 or" in body and "loose end" in body
+    assert "One with a TCXO (RSPdx, Airspy HF+) is" not in body
+
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")

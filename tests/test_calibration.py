@@ -67,6 +67,9 @@ class Sim:
             sources.append((self.carrier(), self.carrier_db))
         if self.station is not None:                   # (Hz, dB): there keyed or not
             sources.append(self.station)
+        spur = getattr(self, "keyed_spur", None)       # FIX (2026-12-28): (Hz, dB), the radio's, keyed only
+        if spur is not None and self.keyed and self.keyed_ok:
+            sources.append(spur)
         return max([self.floor + n] + [self._through(hz, db) + n for hz, db in sources])
     def _through(self, hz, db):
         rel = hz - self.tuned
@@ -338,5 +341,26 @@ def _():
     s = Sim(ppm=8.0)
     r = s.run(C.MasterCalibration(s, 0))
     assert r["ok"] and not any(t.startswith("levels:") for t in s.debug_log)
+
+@case("a weaker bump of the radio's before the carrier (Mark, 2026-12-28): the carrier still found")
+def _():
+    # The station's trace: a bump 600 Hz above the dial, 20 dB over the noise,
+    # met first by the USB sweep, with the carrier itself 60 dB over it.
+    s = Sim(ppm=0.5, carrier=-35.0)
+    s.keyed_spur = (s.dial + 900, -75.0)          # a gap before the carrier, as in the trace
+    r = s.run(C.MasterCalibration(s, 0))
+    assert r["ok"] and abs(r["errors"][-1]) <= C.GOOD_HZ + 1 and abs(r["errors"][0]) < 20, r
+
+@case("the path to the SDR changing between rounds (an RF-sensing T/R switch): stopped, said")
+def _():
+    s = Sim(ppm=8.0)
+    real = s.write_cal
+    def write_and_jump(value, then):
+        s.carrier_db += 40.0               # the switch no longer switching over
+        real(value, then)
+    s.write_cal = write_and_jump
+    r = s.run(C.MasterCalibration(s, 0))
+    assert not r["ok"] and "changed by" in r["problem"] and "loose pickup" in r["problem"], r
+    assert s.keyed is False
 
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")

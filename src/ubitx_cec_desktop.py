@@ -6826,6 +6826,10 @@ class UbitxCecDesktop(sCTk):
                 lines.append("That's centred: nothing was changed.")
             else:
                 lines.append(f"SSB BFO {old} → {new}, saved in the radio.")
+            # FIX (2026-12-28): the CW BFO, offered the same value (Mark)
+            lines.append("The CW BFO can be set to the same value: with no separate CW "
+                         "filter, a CW signal then sits in the same passband, at your "
+                         "sidetone pitch.")
         else:
             lines.append(f"Stopped: {result.get('problem')}.")
             if new != old:
@@ -6840,12 +6844,18 @@ class UbitxCecDesktop(sCTk):
                    "the radio and measures again.\n\n"
                    "Before you start:\n"
                    "  •  Connect a dummy load to the radio.\n"
-                   "  •  Make sure the SDR is protected on transmit (a T/R switch or "
-                   "protector): it measures the radio through it.\n"
+                   # FIX (2026-12-28): the loose pickup -- an RF-sensing T/R switch may
+                   # not switch over at the low power these send (Mark's MFJ)
+                   "  •  Take the SDR's coax off the T/R switch and lay its loose end "
+                   "next to the dummy load: that picks up the radio steadily at any "
+                   "power. Start with the SDR's RF gain low.\n"
                    "  •  Tune to a frequency in a band. Each measurement keys the radio "
                    "for about 15 to 40 seconds.\n\n"
-                   "The SDR is the reference. One with a TCXO (RSPdx, Airspy HF+) is "
-                   "accurate to a few hertz on HF."),
+                   # FIX (2026-12-28): any SDR with a TCXO (Mark)
+                   "The SDR is the reference. One with a TCXO (RTL-SDR Blog V3, V4 or "
+                   "V4L, RSPdx, Airspy HF+) is accurate to a few hertz on HF once warmed "
+                   "up; check it against WWV. Without one, set the SDR program's "
+                   "frequency correction first."),
         "bfo": ("uBITX CEC Desktop plays test tones from 200 to 3500 Hz into the radio's "
                 "audio input while it transmits, and measures each one with the SDR. That "
                 "shows where the radio's crystal filter cuts the audio off. It then moves "
@@ -6853,7 +6863,8 @@ class UbitxCecDesktop(sCTk):
                 "and measures again.\n\n"
                 "Before you start:\n"
                 "  •  Calibrate the master calibration first.\n"
-                "  •  Connect a dummy load, with the SDR protected on transmit.\n"
+                "  •  Connect a dummy load, with the SDR's coax lying loose next to it "
+                "(not through the T/R switch).\n"
                 "  •  Choose the sound device wired to the radio's audio input (the "
                 "one WSJT-X transmits through), and close WSJT-X.\n"
                 "  •  The tones go out at a low level; the power meter will show some "
@@ -6930,6 +6941,7 @@ class UbitxCecDesktop(sCTk):
                 device_line.pack_forget()
                 device_note.pack_forget()
             undo.pack_forget()
+            cw_copy.pack_forget()
             say("")
 
         def say(text):
@@ -6944,6 +6956,7 @@ class UbitxCecDesktop(sCTk):
                 box.configure(state="disabled" if on else "normal")
                 kind_picker.configure(state="disabled" if on else "normal")
                 undo.pack_forget()
+                cw_copy.pack_forget()
             except Exception:
                 pass
 
@@ -6955,6 +6968,39 @@ class UbitxCecDesktop(sCTk):
                     undo.pack(side="left")
                 except Exception:
                     pass
+            if r.get("kind") == "bfo" and r.get("ok"):
+                try:
+                    cw_copy.pack(side="left", padx=(8, 0))
+                except Exception:
+                    pass
+
+        def copy_to_cw():
+            """FIX (2026-12-28): the CW BFO set to the SSB BFO just found (Mark)."""
+            r = state["result"] or {}
+            if (r.get("kind") != "bfo" or not r.get("ok")
+                    or getattr(self, "_calibration", None) is not None):
+                return
+            value = int(r["new_cal"])
+            cw_copy.pack_forget()
+            say("Reading the radio's CW BFO…")
+
+            def back(ok):
+                say(f"The CW BFO is now {value}, the same as the SSB BFO." if ok else
+                    "The radio didn't take the CW BFO. Try again.")
+
+            # Read first: its 3-byte write needs the stored top byte known to be zero
+            # (ubitx_link._fit_firmware_checksum).
+            def got(current):
+                if current is None:
+                    say("The radio didn't send its CW BFO. Try again.")
+                    cw_copy.pack(side="left", padx=(8, 0))
+                    return
+                if current == value:
+                    say(f"The CW BFO is already {value}.")
+                    return
+                say(f"Writing CW BFO {value} (it was {current}) and restarting the radio…")
+                self._write_calibration(value, back, "cw_bfo")
+            self._calibration_read(got, "cw_bfo")
 
         dialog = {"status": say, "running": running, "result": result}
 
@@ -6991,6 +7037,8 @@ class UbitxCecDesktop(sCTk):
         sCTkButtonSecondary(buttons, text="Close", width=80, command=close).pack(side="right", padx=(0, 8))
         undo = sCTkButtonSecondary(buttons, text="Put the old value back", width=180,
                                    command=put_back)
+        cw_copy = sCTkButtonSecondary(buttons, text="Copy to the CW BFO", width=160,
+                                      command=copy_to_cw)
         win.protocol("WM_DELETE_WINDOW", close)
         # FIX (2026-12-26): IN FRONT. With "Keep on top" the main window is
         # topmost, and the window opened behind it (Mark) -- as the USB note did.
