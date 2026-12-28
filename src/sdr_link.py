@@ -2063,15 +2063,32 @@ class SDR_Link:
         self._restore_tx_gain()
         self._tx_seen = False
         self._calibrating = True
+        self._cal_gain = self.calibration_gain()        # FIX (2026-12-27): put back at the end
         self._cal_width = (self.controller.filter_width
                            if FILTER in self.capabilities else None)
         return True
 
-    def calibration_mode(self, sideband):
-        """The SDR in USB or LSB, narrow where it takes a width."""
+    def calibration_mode(self, sideband, width=None):
+        """The SDR in USB or LSB, narrow where it takes a width -- or, FIX
+        (2026-12-27), as wide as asked (the SSB BFO's quick check)."""
         sdr_mode = self.profile.to_sdr.get(sideband, sideband)
-        width = self.CALIBRATION_FILTER_HZ if FILTER in self.capabilities else 0
+        width = (width or self.CALIBRATION_FILTER_HZ) if FILTER in self.capabilities else 0
         self.controller.set_mode(sdr_mode, width)
+
+    # FIX (2026-12-27): THE GAIN, SET BY THE CALIBRATION (calibration.LEVEL_LOW_DB),
+    # and the operator's put back by end_calibration. None where it can't be set:
+    # no RF gain, or the hardware's own AGC on.
+    def calibration_gain(self):
+        if not self.has_rf_gain or self.rf_gain_auto:
+            return None
+        return self.controller.rf_gain
+
+    def calibration_gain_range(self):
+        return self.rf_gain_range()
+
+    def set_calibration_gain(self, value):
+        if self.has_rf_gain and not self.rf_gain_auto:
+            self.controller.set_rf_gain(value)
 
     def calibration_tune(self, hz):
         self.controller.set_frequency(int(hz))
@@ -2095,6 +2112,9 @@ class SDR_Link:
         self._tx_seen = False           # FIX (2026-12-26): quiet-on-transmit starts afresh
         if not self.connected:
             return
+        gain, self._cal_gain = getattr(self, "_cal_gain", None), None
+        if gain is not None and self.calibration_gain() not in (None, gain):
+            self.set_calibration_gain(gain)
         self.follow()
         width = getattr(self, "_cal_width", None)
         if width and FILTER in self.capabilities:

@@ -6622,13 +6622,18 @@ class UbitxCecDesktop(sCTk):
             after = staticmethod(self.after)
             dial_hz = staticmethod(lambda: app.model.frequency(app.model.rx_vfo))
             key = staticmethod(lambda on: app.connection.set_digital_ptt(on))
-            sdr_mode = staticmethod(lambda side: app.sdr.calibration_mode(side))
+            sdr_mode = staticmethod(lambda side, width=None: app.sdr.calibration_mode(side, width))
             sdr_tune = staticmethod(lambda hz: app.sdr.calibration_tune(hz))
             read_level = staticmethod(lambda: app.sdr.calibration_level())
             write_cal = staticmethod(lambda value, then: app._write_calibration(value, then))
             # FIX (2026-12-26): the SSB BFO's write, and the test tones
             write_bfo = staticmethod(lambda value, then: app._write_calibration(value, then, "ssb_bfo"))
             tone = staticmethod(lambda hz: app._calibration_tone(hz))
+            # FIX (2026-12-27): the levels -- see calibration.LEVEL_LOW_DB
+            tone_level = staticmethod(lambda db: app._calibration_tone_level(db))
+            sdr_gain = staticmethod(lambda: app.sdr.calibration_gain())
+            sdr_gain_range = staticmethod(lambda: app.sdr.calibration_gain_range())
+            set_sdr_gain = staticmethod(lambda value: app.sdr.set_calibration_gain(value))
             progress = staticmethod(lambda text: dialog["status"](text))
             finish = staticmethod(lambda result: app._calibration_done(dialog, result))
             debug = staticmethod(lambda text: console.debug("rig", f"[cal] {text}"))   # FIX (2026-12-26)
@@ -6640,6 +6645,12 @@ class UbitxCecDesktop(sCTk):
         player = getattr(self, "_tone_player", None)
         if player is not None:
             player.set_tone(hz)
+
+    def _calibration_tone_level(self, level_db):
+        """FIX (2026-12-27): the test tone's level, if a player is open."""
+        player = getattr(self, "_tone_player", None)
+        if player is not None:
+            player.set_level(level_db)
 
     def _write_calibration(self, value, then, setting="master_cal"):
         """
@@ -6798,6 +6809,14 @@ class UbitxCecDesktop(sCTk):
         old, new = result.get("old_cal"), result.get("new_cal")
         low, high = result.get("low_hz"), result.get("high_hz")
         lines = []
+        # FIX (2026-12-27): an unset BFO, and the filter searched for
+        if result.get("old_unset"):
+            lines.append(f"The radio's stored SSB BFO ({old}) wasn't a usable value, so the "
+                         f"firmware was running on its fallback.")
+            old = "unset"
+        if result.get("searched"):
+            lines.append(f"The tones didn't come out right at first, so the crystal filter "
+                         f"was searched for: found with the SSB BFO at {result['searched']}.")
         if low is not None and high is not None:
             lines.append(f"Transmit passband {low:.0f}–{high:.0f} Hz: middle "
                          f"{(low + high) / 2:.0f} Hz, {high - low:.0f} Hz wide "
@@ -6931,7 +6950,7 @@ class UbitxCecDesktop(sCTk):
         def result(r):
             state["result"] = r
             say(self._calibration_text(r))
-            if r.get("new_cal") != r.get("old_cal"):
+            if r.get("new_cal") != r.get("old_cal") and not r.get("old_unset"):
                 try:
                     undo.pack(side="left")
                 except Exception:
@@ -6950,7 +6969,8 @@ class UbitxCecDesktop(sCTk):
 
         def put_back():
             r = state["result"] or {}
-            if r.get("old_cal") is None or getattr(self, "_calibration", None) is not None:
+            if (r.get("old_cal") is None or r.get("old_unset")
+                    or getattr(self, "_calibration", None) is not None):
                 return
             what = self.CAL_KINDS[r.get("kind", "master")]
             undo.pack_forget()

@@ -42,9 +42,10 @@ quiet = SimpleNamespace(warn=lambda *a, **k: None, debug=lambda *a, **k: None)
 # --- the SDR link -------------------------------------------------------------
 SDR_NAMES = ("begin_calibration", "calibration_mode", "calibration_tune",
              "calibration_level", "end_calibration", "_from_sdr_frequency",
-             "_from_sdr_mode", "_from_sdr_vfo", "_from_sdr_split", "follow")
+             "_from_sdr_mode", "_from_sdr_vfo", "_from_sdr_split", "follow",
+             "calibration_gain", "calibration_gain_range", "set_calibration_gain")
 
-def sdr(caps=("signal", "filter"), level=-40.0):
+def sdr(caps=("signal", "filter"), level=-40.0, gain=None):
     ns = {"console": quiet, "SIGNAL": "signal", "FILTER": "filter"}
     try:
         fns = lift("sdr_link.py", "SDR_Link", SDR_NAMES, ns)
@@ -62,6 +63,13 @@ def sdr(caps=("signal", "filter"), level=-40.0):
         set_frequency=lambda hz, band=None: l.calls.append(("freq", hz)),
         get_level=lambda name: level)
     l.set_filter = lambda w: l.calls.append(("filter", w))
+    # FIX (2026-12-27): the gain the calibration may set
+    l.has_rf_gain, l.rf_gain_auto = gain is not None, False
+    l.controller.rf_gain = gain
+    def set_rf_gain(v):
+        l.controller.rf_gain = v; l.calls.append(("gain", v))
+    l.controller.set_rf_gain = set_rf_gain
+    l.rf_gain_range = lambda: (0.0, 100.0)
     l._quiet_on_transmit = lambda: l.calls.append(("quiet",))
     l._restore_tx_gain = lambda: None
     l.followed = []
@@ -282,5 +290,30 @@ def _():
     assert "tone_player.TonePlayer(device)" in start and "calibration.BFOCalibration(io, value)" in start
     done = src[src.index("    def _calibration_done(self"):src.index("    @staticmethod\n    def _calibration_text")]
     assert "self._close_tone_player()" in done
+
+@case("sdr: the calibration's gain is put back to the operator's at the end")
+def _():
+    l = sdr(gain=60.0)
+    assert l.begin_calibration()
+    assert l.calibration_gain() == 60.0 and l.calibration_gain_range() == (0.0, 100.0)
+    l.set_calibration_gain(85.0)
+    l.follow = lambda: None
+    l.end_calibration()
+    assert l.controller.rf_gain == 60.0 and ("gain", 60.0) in l.calls, l.calls
+
+@case("sdr: no gain to set (none, or the hardware's AGC on): None, and nothing sent")
+def _():
+    l = sdr(gain=None)
+    assert l.begin_calibration() and l.calibration_gain() is None
+    l2 = sdr(gain=40.0); l2.rf_gain_auto = True
+    assert l2.calibration_gain() is None
+    l2.set_calibration_gain(90.0)
+    assert ("gain", 90.0) not in l2.calls
+
+@case("sdr: the quick check's wide window, the narrow one otherwise")
+def _():
+    l = sdr(); l.begin_calibration()
+    l.calibration_mode("USB", 3000); l.calibration_mode("LSB")
+    assert ("mode", "USB", 3000) in l.calls and ("mode", "LSB", 500) in l.calls, l.calls
 
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")

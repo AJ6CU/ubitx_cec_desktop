@@ -91,6 +91,11 @@ class TonePlayer:
     def set_tone(self, hz):
         self._freq = float(hz) if hz else None
 
+    def set_level(self, level_db):
+        """FIX (2026-12-27): the tone's level, in dB of full scale (the calibration
+        sets it -- see calibration.LEVEL_LOW_DB). Takes effect at the next buffer."""
+        self._amp = _FULL * (10 ** (min(0.0, float(level_db)) / 20.0))
+
     def _fill(self, outdata, frames, time_info, status):
         freq = self._freq
         if not freq:

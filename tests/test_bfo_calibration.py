@@ -29,26 +29,41 @@ class Sim:
     up), -1 the other way; width: the filter's width; skirt: dB per Hz."""
     def __init__(self, bfo=11_057_125, center0=1900, width=2400, sign=+1, skirt=0.15,
                  dial=14_200_000, sdr_lo=150, sdr_width=500, tone_db=-30.0, floor=-95.0,
-                 noise=0.3, seed=2, audio_ok=True, write_ok=True, inverted=False):
+                 noise=0.3, seed=2, audio_ok=True, write_ok=True, gain=50.0):
         self.bfo, self.sign, self.width, self.skirt = bfo, sign, width, skirt
         # the filter's middle in IF terms, fixed by where the passband starts
         self.f_mid = bfo + sign * center0
         self.dial, self.sdr_lo, self.sdr_width = dial, sdr_lo, sdr_width
         self.tone_db, self.floor, self.noise = tone_db, floor, noise
         self.rand = random.Random(seed); self.audio_ok, self.write_ok = audio_ok, write_ok
-        self.inverted = inverted       # the radio sends LSB in USB: the tone goes out below the dial
+        # FIX (2026-12-27): the SDR's gain (None: not settable), its width, the
+        # tone's level -- a centre0 below 0 puts the filter on the far side of
+        # the BFO: the wrong sideband, as Mark's radio was.
+        self.gain, self.width_now, self.tone_lvl = gain, sdr_width, -26.0
         self.keyed = False; self.tone_hz = None; self.tuned = None; self.sdrmode = None
         self.timers = []; self.now = 0; self.seq = 0; self.writes = []; self.result = None
         self.debug_log = []; self.tone_log = []; self.key_ms = 0; self._key_at = None
     # the radio
     def audio_middle(self):
         return self.sign * (self.f_mid - self.bfo)
-    def tone_out_db(self):
-        if not (self.keyed and self.tone_hz and self.audio_ok):
-            return None
-        if_hz = self.bfo + self.sign * self.tone_hz
+    def _filter_db(self, if_hz):
         d = max(abs(if_hz - self.f_mid) - self.width / 2, 0)
-        return self.tone_db - min(60.0, d * self.skirt)
+        return -min(60.0, d * self.skirt)
+    def _gain_db(self):
+        return 0.4 * (self.gain - 50.0) if self.gain is not None else 0.0
+    def tone_outs(self):
+        """What goes out: (Hz from the dial, dB) -- the balanced modulator makes
+        both sidebands; the filter picks. Above the dial is the right one."""
+        if not (self.keyed and self.tone_hz and self.audio_ok):
+            return []
+        a = self.tone_hz
+        base = self.tone_db + (self.tone_lvl + 26.0) + self._gain_db()
+        return [(a, base + self._filter_db(self.bfo + self.sign * a)),
+                (-a, base + self._filter_db(self.bfo - self.sign * a))]
+    def tone_level(self, db): self.tone_lvl = db
+    def sdr_gain(self): return self.gain
+    def sdr_gain_range(self): return (0.0, 100.0)
+    def set_sdr_gain(self, v): self.gain = float(v)
     def dial_hz(self): return self.dial
     def mode(self): return "USB"
     def key(self, on):
@@ -61,19 +76,20 @@ class Sim:
         if self.write_ok: self.bfo = value
         self.after(3000, lambda: then(self.write_ok))
     # the SDR
-    def sdr_mode(self, m): self.sdrmode = m
+    def sdr_mode(self, m, width=None): self.sdrmode = m; self.width_now = width or self.sdr_width
     def sdr_tune(self, hz): self.tuned = hz
     def _through_sdr(self, audio_hz, db):
         rel = self.dial + audio_hz - self.tuned
-        lo, hi = self.sdr_lo, self.sdr_lo + self.sdr_width
+        lo, hi = self.sdr_lo, self.sdr_lo + self.width_now
+        if self.sdrmode == "LSB":
+            lo, hi = -hi, -lo
         d = max(lo - rel, rel - hi, 0.0)
         return db - min(80.0, d * 0.5)
     def read_level(self):
         n = self.rand.gauss(0, self.noise)
-        levels = [self.floor]
-        db = self.tone_out_db()
-        if db is not None:
-            levels.append(self._through_sdr(-self.tone_hz if self.inverted else self.tone_hz, db))
+        levels = [self.floor + (0.1 * (self.gain - 50.0) if self.gain is not None else 0.0)]
+        for rf, db in self.tone_outs():
+            levels.append(self._through_sdr(rf, db))
         fixed = getattr(self, "fixed", None)          # another tone going out, (audio Hz, dB)
         if fixed is not None and self.keyed:
             levels.append(self._through_sdr(*fixed))
@@ -136,8 +152,11 @@ def _():
     assert C, "no BFOCalibration"
     s = Sim(audio_ok=False)
     r = s.run(C.BFOCalibration(s, s.bfo))
-    assert not r["ok"] and "tones came through" in r["problem"], r
-    assert s.keyed is False and s.tone_hz is None and s.writes == []
+    # FIX (2026-12-27): it searches the filter first (it can't tell no audio from a
+    # BFO far off), then says so and puts the BFO back
+    assert not r["ok"] and "audio cable" in r["problem"], r
+    assert s.keyed is False and s.tone_hz is None and s.writes[-1] == 11_057_125, s.writes
+    assert r["new_cal"] == 11_057_125, r
 
 @case("the radio refusing the BFO is said")
 def _():
@@ -151,7 +170,7 @@ def _():
     assert C, "no BFOCalibration"
     s = Sim(center0=1900)
     s.bfo = 11_057_125; cal = C.BFOCalibration(s, s.bfo)
-    cal.old_cal = s.bfo - (C.BFO_MAX_CHANGE_HZ - 100)   # as if it had already wandered (the step is +400)
+    cal.start_cal = s.bfo - (C.BFO_MAX_CHANGE_HZ - 100)   # as if it had already wandered (the step is +400)
     r = s.run(cal)
     assert not r["ok"] and "outside what is sensible" in r["problem"] and s.writes == [], r
 
@@ -224,13 +243,49 @@ def _():
     r = s.run(C.BFOCalibration(s, s.bfo))
     assert not r["ok"] and "only" in r["problem"] and "wide" in r["problem"] and s.writes == [], r
 
-@case("the wrong sideband (Mark's radio, BFO 11,059,800): said plainly, nothing written")
+# Mark's radio: the filter's middle at about 11,057,337 (at 11,055,847 the
+# passband ran about 200-2775 Hz), 2.6 kHz wide.
+MARK_F_MID = 11_057_337
+
+@case("the wrong sideband (Mark's radio, BFO 11,059,800): the filter searched for, then centred")
 def _():
     assert C, "no BFOCalibration"
-    s = Sim(bfo=11_059_800, center0=1500, inverted=True)
+    s = Sim(bfo=11_059_800, center0=MARK_F_MID - 11_059_800, width=2600)
     r = s.run(C.BFOCalibration(s, s.bfo))
-    assert not r["ok"] and "wrong sideband" in r["problem"], r
-    assert "11056500" in r["problem"] and s.writes == [] and s.keyed is False and s.tone_hz is None, r
+    assert r["ok"] and abs(s.audio_middle() - 1500) <= C.BFO_GOOD_HZ + 10, (r, s.audio_middle())
+    assert r["searched"] and any("wrong sideband" in t for t in s.debug_log), r
+    assert s.keyed is False and s.tone_hz is None
+
+@case("an unset BFO (0xFFFFFFFF; the firmware runs on 11,052,000): found and centred")
+def _():
+    assert C, "no BFOCalibration"
+    s = Sim(bfo=11_052_000, center0=MARK_F_MID - 11_052_000, width=2600)
+    r = s.run(C.BFOCalibration(s, 0xFFFFFFFF))
+    assert r["ok"] and abs(s.audio_middle() - 1500) <= C.BFO_GOOD_HZ + 10, (r, s.audio_middle())
+    assert r["old_unset"] and r["old_cal"] == 0xFFFFFFFF and r["searched"], r
+
+@case("the search candidates: the default first, then out each way, inside the limits")
+def _():
+    assert C, "no BFOCalibration"
+    c = C.search_candidates((11_048_000, 11_060_000))
+    assert c[:3] == [11_056_500, 11_055_000, 11_058_000] and min(c) >= 11_048_500 and max(c) <= 11_059_500, c
+    assert 11_059_500 not in C.search_candidates((11_048_000, 11_060_000), skip=11_059_800)
+
+@case("a weak tone: the SDR's gain raised until it can be measured")
+def _():
+    assert C, "no BFOCalibration"
+    s = Sim(center0=1900, tone_db=-78.0)          # about 17 dB over the noise to start
+    r = s.run(C.BFOCalibration(s, s.bfo))
+    assert r["ok"] and s.gain > 50 and abs(s.audio_middle() - 1500) <= C.BFO_GOOD_HZ + 10, (r, s.gain)
+    assert any(t.startswith("levels:") for t in s.debug_log)
+
+@case("a strong tone: the tone turned down (less power), not the measurement spoilt")
+def _():
+    assert C, "no BFOCalibration"
+    s = Sim(center0=1900, tone_db=-20.0)          # 75 dB over the noise
+    r = s.run(C.BFOCalibration(s, s.bfo))
+    assert r["ok"] and s.tone_lvl < -26.0, (r, s.tone_lvl)
+    assert r["levels"] and r["levels"]["contrast_db"] <= C.LEVEL_HIGH_DB + 1, r["levels"]
 
 @case("one edge beyond, the width already measured: finished from the other edge")
 def _():
@@ -278,13 +333,5 @@ def _():
     cal._judge_follow(2000, 1500, -49.0, -36.0, -36.0, -49.0, -49.0)   # Mark's: -36 against -36
     assert s.result and not s.result["ok"] and "too weak" in s.result["problem"], s.result
     assert "stayed put" not in s.result["problem"] and s.writes == []
-
-@case("every tone found but weak (the drive and the SDR's gain turned right down): said so")
-def _():
-    assert C, "no BFOCalibration"
-    s = Sim(center0=1900, tone_db=-80.0)          # about 15 dB over the noise
-    r = s.run(C.BFOCalibration(s, s.bfo))
-    assert not r["ok"] and "too weak" in r["problem"] and s.writes == [], r
-    assert s.keyed is False and s.tone_hz is None
 
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")

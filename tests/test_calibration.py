@@ -303,4 +303,40 @@ def _():
     assert not r["ok"] and "didn't come back" in r["problem"], r
     assert s.keyed is False
 
+class GainSim(Sim):
+    """FIX (2026-12-27): an SDR whose gain the calibration may set: the
+    carrier rises 0.4 dB and the noise 0.1 dB per percent above 50."""
+    def __init__(self, gain=50.0, **kw):
+        super().__init__(**kw); self.gain = gain; self.gains = []
+    def sdr_gain(self): return self.gain
+    def sdr_gain_range(self): return (0.0, 100.0)
+    def set_sdr_gain(self, v): self.gain = float(v); self.gains.append(self.gain)
+    def read_level(self):
+        c, f = self.carrier_db, self.floor
+        self.carrier_db, self.floor = c + 0.4 * (self.gain - 50.0), f + 0.1 * (self.gain - 50.0)
+        try:
+            return super().read_level()
+        finally:
+            self.carrier_db, self.floor = c, f
+
+@case("levels: a carrier too weak at the SDR's gain -- the gain raised, then calibrated")
+def _():
+    s = GainSim(ppm=8.0, carrier=-87.0, gain=40.0)      # 8 dB over the noise: not found
+    r = s.run(C.MasterCalibration(s, 0))
+    assert r["ok"] and abs(r["errors"][-1]) <= C.GOOD_HZ + 1, r
+    assert s.gain > 40.0 and s.keyed is False, (s.gain, s.gains)
+
+@case("levels: a carrier far over the noise -- the gain turned down before measuring")
+def _():
+    s = GainSim(ppm=8.0, carrier=-20.0, gain=80.0)      # 87 dB over the noise
+    r = s.run(C.MasterCalibration(s, 0))
+    assert r["ok"] and s.gain < 80.0, (r, s.gain)
+    assert any(t.startswith("levels:") for t in s.debug_log), s.debug_log[:5]
+
+@case("levels: an SDR whose gain can't be set is measured as it is")
+def _():
+    s = Sim(ppm=8.0)
+    r = s.run(C.MasterCalibration(s, 0))
+    assert r["ok"] and not any(t.startswith("levels:") for t in s.debug_log)
+
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")

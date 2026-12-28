@@ -104,6 +104,18 @@ def _():
     peak = max(abs(x) for x in samples(p, 4800))
     assert 3100 < peak < 3300, peak
 
+@case("the level set by the calibration: -26 dBFS, and never above full scale")
+def _():
+    tp = player_module()
+    assert tp, "no tone_player"
+    p = tp.TonePlayer("C-Media USB Headphone Set"); p.set_tone(1000)
+    p.set_level(-26.0)
+    peak = max(abs(x) for x in samples(p, 4800))
+    assert 1580 < peak < 1700, peak
+    p.set_level(6.0)
+    peak = max(abs(x) for x in samples(p, 4800))
+    assert peak <= 32767, peak
+
 @case("the right frequency, and no jump between buffers or at a tone change")
 def _():
     tp = player_module()
