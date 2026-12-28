@@ -85,4 +85,83 @@ def _():
     body = open("ubitx_cec_desktop.py").read()
     assert "names[m.cw_write_failed]" not in body
 
+# --- long writes in pieces (the firmware's 20-byte command buffer) -------------
+def link():
+    ns = {"console": console, "STEP_SETTLE_MS": 0, "CHANNEL_WRITE_TIMEOUT_MS": 100,
+          "CHANNEL_READ_RETRIES": 2}
+    names = ("_queue_stored", "_write_pieces", "_send_cw_write", "_on_cw_written",
+             "_cw_write_timed_out", "_after_band_write")
+    for n in names:
+        exec(method("ubitx_link.py", n), ns)
+    src = open("ubitx_link.py").read()
+    maxd = int(re.search(r"WRITE_MAX_DATA = (\d+)", src).group(1))
+    L = type("L", (), dict({n: ns[n] for n in names}, WRITE_MAX_DATA=maxd, BAND_READS=()))
+    l = L(); l.sent = []; l.timers = []
+    l.root = SimpleNamespace(after=lambda ms, fn: l.timers.append(fn) or len(l.timers),
+                             after_cancel=lambda t: None)
+    l.sendCommandToMCU = lambda b: l.sent.append(list(b))
+    l._model = SimpleNamespace(cw_write_failed=None, eeprom_settings={}, settings_pending={},
+                               cw_pending={}, changed=lambda: None, bands_writing=True)
+    l.read_settings = lambda keys: None
+    return l
+
+def run(l):
+    while l.timers:
+        fn = l.timers.pop(0)
+        if getattr(fn, "__name__", "") != "_cw_write_timed_out":
+            fn()
+
+def write_cmd(address, data):
+    lsb, msb = address & 0xFF, address >> 8
+    return [0x20, lsb, msb, len(data), (lsb + msb + len(data)) % 256] + list(data)
+
+@case("a 20-byte band-table write goes as pieces of 9 or fewer, each its own address and checksum")
+def _():
+    l = link()
+    pieces = l._write_pieces("band_ranges_1", "v", 262, write_cmd(262, range(20)))
+    assert [len(p[3]) - 5 for p in pieces] == [9, 9, 2], pieces
+    assert [p[2] for p in pieces] == [262, 271, 280]
+    for name, value, at, cmd, kind in pieces:
+        assert cmd[1] == at & 0xFF and cmd[2] == at >> 8 and cmd[4] == (cmd[1] + cmd[2] + cmd[3]) % 256
+        assert 11 + cmd[3] <= 20, "the firmware's 20-byte buffer"
+    assert pieces[-1][0] == "band_ranges_1" and pieces[-1][4] == "stored" and pieces[0][4] == "piece"
+    assert sum((p[3][5:] for p in pieces), []) == list(range(20))
+    assert len(l._write_pieces("ssb_bfo", 1, 8, write_cmd(8, [1, 2, 3, 4]))) == 1
+
+@case("a piece stays under the old firmware's checksum limit where it can (low + high + length < 256)")
+def _():
+    l = link()
+    pieces = l._write_pieces("x", "v", 0x0F8, write_cmd(0x0F8, range(12)))
+    assert pieces[0][3][3] == 7 and pieces[0][3][1] + pieces[0][3][2] + pieces[0][3][3] < 256, pieces
+    assert sum((p[3][5:] for p in pieces), []) == list(range(12))
+
+@case("through the queue: each piece confirmed by its address; the setting recorded at the last")
+def _():
+    l = link()
+    l._queue_stored("band_ranges_1", list(range(20)), 262, write_cmd(262, range(20)))
+    for at in (262, 271):
+        assert l._on_cw_written(at) is True
+        assert "band_ranges_1" not in l._model.eeprom_settings
+        run(l)
+    assert l._on_cw_written(280) is True
+    assert l._model.eeprom_settings["band_ranges_1"] == list(range(20))
+    assert [c[1] + 256 * c[2] for c in l.sent] == [262, 271, 280], l.sent
+
+@case("a piece given up on: the rest of that setting dropped, the setting said to have failed")
+def _():
+    l = link()
+    l._queue_stored("callsign", ("AJ6CU", False), 0x30C, write_cmd(0x30C, range(14)))
+    l._queue_stored("ssb_bfo", 11055743, 8, write_cmd(8, [1, 2, 3, 4]))
+    l._cw_write_attempts = 9                      # past the retries
+    l._cw_write_timed_out()
+    assert l._model.cw_write_failed == "callsign", l._model.cw_write_failed
+    assert [w[0] for w in l._cw_writes] == ["ssb_bfo"], l._cw_writes
+
+@case("the serial port gone (the Pico unplugged): said once, the reader stops")
+def _():
+    src = open("ubitx_link.py").read()
+    i = src.index("        def _reader(self):")
+    part = src[i:i + 1200]
+    assert re.search(r"try:\s+self\._read_pass\(\)\s+except \(OSError, serial\.SerialException\)", part), part[:500]
+
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")

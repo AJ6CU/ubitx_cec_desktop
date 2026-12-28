@@ -11,7 +11,7 @@ import EEPROM
 lsrc = open(os.path.join(folder, "ubitx_link.py")).read()
 tree = ast.parse(lsrc)
 cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "uBITX_Link")
-NAMES = ("set_rig_bytes", "set_callsign", "_queue_stored", "_mem_spec", "_eeprom_write",
+NAMES = ("set_rig_bytes", "set_callsign", "_queue_stored", "_write_pieces", "_mem_spec", "_eeprom_write",
          "_send_cw_write", "_cw_write_timed_out", "_on_cw_written", "_on_memory_written", "_decode_setting",
          "Freq_Encode", "read_settings", "_send_next_setting_request", "_on_setting_reply",
          "_finish_setting_request", "_on_memory_reply", "_setting_read_timed_out")
@@ -19,7 +19,7 @@ fns = {n.name: n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name 
 consts = {n.targets[0].id: ast.literal_eval(n.value) for n in cls.body if isinstance(n, ast.Assign)
           and isinstance(n.targets[0], ast.Name)
           and n.targets[0].id in ("RIG_EEPROM", "CALLSIGN_KEY", "CALLSIGN_MAX",
-                                   "SMETER_DISPLAY_BIT", "SETTING_READS")}
+                                   "SMETER_DISPLAY_BIT", "SETTING_READS", "WRITE_MAX_DATA")}
 out = []
 def case(name):
     def wrap(f):
@@ -194,5 +194,13 @@ def _():
     import re
     shown = re.findall(r'text="([^"]*)"', asrc)
     assert not [t for t in shown if "A7" in t], [t for t in shown if "A7" in t]
+
+@case("a long callsign goes in pieces of 9 bytes or fewer (the firmware's 20-byte buffer)")
+def _():
+    needs("set_callsign", "_write_pieces")
+    l, sent, _ = link(); l.set_callsign("VE3ABC/VP2MXYZ", show=False)   # 2 + 14 bytes
+    assert sent[0][:5] == [32, 0x0C, 0x03, 9, 0x0C + 3 + 9], sent[0]
+    l._on_memory_written(str(780))
+    assert "callsign" not in l._model.settings_pending, "not until the last piece"
 
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")

@@ -424,6 +424,15 @@ class uBITX_Link:
             before its "p" is noise and is dropped (the CEC sends a zero to
             start, for one). A partial report waits for the next pass.
             """
+            # FIX (2026-12-28): THE PORT GONE (Mark unplugged the Pico): said once,
+            # and the reader stops, instead of an exception every pass.
+            try:
+                self._read_pass()
+            except (OSError, serial.SerialException) as err:
+                console.warn(f"[rig] the radio's serial port went away ({err}): unplugged "
+                             f"or switched off? Restart uBITX CEC Desktop once it's back.")
+
+        def _read_pass(self):
             skipped = []
             skipped_raw = []        # FIX (2026-11-06): with the 0xff bytes, for the hex
             taken = 0
@@ -3709,12 +3718,48 @@ class uBITX_Link:
 
     def _queue_stored(self, name, value, address, command):
         queue = self.__dict__.setdefault("_cw_writes", [])
-        queue[:] = [w for w in queue if w[0] != name]
-        queue.append((name, value, address, command, "stored"))
+        queue[:] = [w for w in queue if w[0].split("#")[0] != name]
+        idle = not queue            # FIX (2026-12-28): a write in pieces adds several
+        queue.extend(self._write_pieces(name, value, address, command))
         self._model.cw_write_failed = None
-        if len(queue) == 1:
+        if idle:
             self._cw_write_attempts = 0
             self._send_cw_write()
+
+    # FIX (2026-12-28): AT MOST WRITE_MAX_DATA BYTES IN ONE WRITE. KD8CEC copies a
+    # command from the serial line (up to 35 bytes) into a 20-byte buffer
+    # (ubitx_lcd_nextion.ino, swr_buffer[20]); a write is 11 bytes plus its
+    # data, so more than 9 overruns it and overwrites the variables after it.
+    # At the station a band-table write (20 bytes) left VFO A's mode, VFO B's,
+    # the tuning step and the frequency as garbage. Every KD8CEC firmware has
+    # the buffer, so longer writes go in pieces.
+    WRITE_MAX_DATA = 9
+
+    def _write_pieces(self, name, value, address, command):
+        """The write as the queue takes it: itself, or pieces of WRITE_MAX_DATA
+        bytes, each its own command at its own address. Only the last carries
+        the setting's name and value; the others are "name#k", acknowledged
+        and passed over. A piece stays clear of the old firmware's checksum
+        limit (low + high + length < 256) where it can."""
+        data = list(command[5:])
+        if len(data) <= self.WRITE_MAX_DATA:
+            return [(name, value, address, command, "stored")]
+        pieces, offset, k = [], 0, 1
+        while offset < len(data):
+            at = address + offset
+            lsb, msb = at & 0xFF, at >> 8
+            n = min(self.WRITE_MAX_DATA, len(data) - offset)
+            if lsb + msb + n >= 256 and 255 - lsb - msb >= 1:
+                n = 255 - lsb - msb
+            part = data[offset:offset + n]
+            piece = [command[0], lsb, msb, n, (lsb + msb + n) % 256] + part
+            offset += n
+            if offset >= len(data):
+                pieces.append((name, value, at, piece, "stored"))
+            else:
+                pieces.append((f"{name}#{k}", part, at, piece, "piece"))
+            k += 1
+        return pieces
 
     def _fit_firmware_checksum(self, name, spec, data):
         """
@@ -3755,7 +3800,9 @@ class uBITX_Link:
             console.warn(f"[cw] write to {self._cw_writes[0][2]} not acknowledged; retrying")
             self._send_cw_write()
             return
-        key = self._cw_writes.pop(0)[0]
+        key = self._cw_writes.pop(0)[0].split("#")[0]
+        # FIX (2026-12-28): a piece given up on: the rest of that setting too
+        self._cw_writes[:] = [w for w in self._cw_writes if w[0].split("#")[0] != key]
         console.warn(f"[cw] giving up on the write of {key}")
         self._model.cw_write_failed = key
         self._model.changed()
@@ -3774,6 +3821,11 @@ class uBITX_Link:
             self._cw_write_timer = None
         key, value, _, _, reboot = queue.pop(0)
         console.debug("rig", f"[eeprom] {key} confirmed by the rig (address {address})")
+        if reboot == "piece":
+            # FIX (2026-12-28): one piece of a longer write: on to the next
+            self._cw_write_attempts = 0
+            self.root.after(STEP_SETTLE_MS, self._send_cw_write)
+            return True
         model = self._model
         if reboot == "stored":
             # What EEPROM now holds -- the dialog's radio column -- and in use
