@@ -6697,16 +6697,23 @@ class UbitxCecDesktop(sCTk):
     def _calibration_read(self, then, setting="master_cal"):
         """The radio's master calibration -- or SSB BFO -- read if it hasn't
         been; then(None) if it doesn't come."""
-        known = self.model.eeprom_settings.get(setting)
-        if known is not None:
-            then(int(known))
+        # FIX (2026-12-28): ANSWERED IS IN THE DICT, WHATEVER IT DECODED TO. Erased
+        # EEPROM (a fresh chip's 0xFFFFFFFF) decodes to None, which read as "the
+        # radio didn't send it" and stopped the master calibration on exactly the
+        # chip it was meant for. An erased value is passed on as 0xFFFFFFFF.
+        settings = self.model.eeprom_settings
+
+        def value_of(known):
+            return 0xFFFFFFFF if known is None else int(known)
+
+        if setting in settings:
+            then(value_of(settings[setting]))
             return
         self.connection.read_settings((setting,))
 
         def wait(waited):
-            known = self.model.eeprom_settings.get(setting)
-            if known is not None:
-                then(int(known))
+            if setting in settings:
+                then(value_of(settings[setting]))
             elif waited >= CAL_READ_WAIT_MS:
                 then(None)
             else:

@@ -367,4 +367,17 @@ def _():
     assert started == [] and gave_up and "SSB BFO" in gave_up[0], (started, gave_up)
     assert w._calibration is None and w.stored == []
 
+@case("app: an erased SSB BFO read back (decoded as None) is unset, not unanswered: set to the default")
+def _():
+    # The station (2026-12-28): the reply came, decoded to None, and read as "didn't send".
+    w = app()
+    w.connection.read_settings = lambda names: w.timers.append(
+        lambda: w.model.eeprom_settings.update(ssb_bfo=None))
+    started, gave_up = [], []
+    cal = SimpleNamespace(start=lambda: started.append(True))
+    w._calibration = cal
+    w._calibration_bfo_first({"status": lambda t: None}, gave_up.append)
+    run(w)
+    assert gave_up == [] and w.stored == [("ssb_bfo", 11_056_500)] and started == [True], (gave_up, w.stored)
+
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")
