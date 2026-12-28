@@ -4948,13 +4948,23 @@ class UbitxCecDesktop(sCTk):
                  "cw_delay_rx_ms": "delay to RX", "cw_wpm": "speed",
                  "cw_key_type": "keyer", "master_cal": "master calibration",
                  "ssb_bfo": "SSB BFO", "cw_bfo": "CW BFO"}
+        def _setting_name(names, key):
+            """FIX (2026-12-28): a setting's name for these notes -- any setting, the
+            band table's pieces (band_head, band_ranges_N) as "band table"; a
+            KeyError here at the station once a band-table write failed."""
+            if str(key).startswith("band_"):
+                return "band table"
+            return names.get(key, str(key).replace("_", " "))
+
         notes = []
         if m.cw_pending:
-            which = " and ".join(names[k] for k in sorted(m.cw_pending))
+            which = " and ".join(sorted({_setting_name(names, k) for k in m.cw_pending}))
             notes.append(f"New {which} saved in the rig -- it uses them after "
                          f"a restart, which takes it off the air for a few seconds.")
         if m.cw_write_failed:
-            notes.append(f"The rig did not confirm the new {names[m.cw_write_failed]}"
+            # FIX (2026-12-28): any setting, the band table's included (a KeyError at the station)
+            notes.append(f"The rig did not confirm the new "
+                         f"{_setting_name(names, m.cw_write_failed)}"
                          f" -- it may not be saved.")
         if m.locked:
             notes.append(self.LOCKED_NOTE)
@@ -6850,7 +6860,7 @@ class UbitxCecDesktop(sCTk):
                    "next to the dummy load: that picks up the radio steadily at any "
                    "power. Start with the SDR's RF gain low.\n"
                    "  •  Tune to a frequency in a band. Each measurement keys the radio "
-                   "for about 15 to 40 seconds.\n\n"
+                   "for up to about a minute.\n\n"
                    # FIX (2026-12-28): any SDR with a TCXO (Mark)
                    "The SDR is the reference. One with a TCXO (RTL-SDR Blog V3, V4 or "
                    "V4L, RSPdx, Airspy HF+) is accurate to a few hertz on HF once warmed "
@@ -6868,7 +6878,7 @@ class UbitxCecDesktop(sCTk):
                 "  •  Choose the sound device wired to the radio's audio input (the "
                 "one WSJT-X transmits through), and close WSJT-X.\n"
                 "  •  The tones go out at a low level; the power meter will show some "
-                "power. Each measurement keys the radio for about 30 seconds."),
+                "power. Each measurement keys the radio for up to about a minute."),
     }
 
     def _calibrate_dialog(self):

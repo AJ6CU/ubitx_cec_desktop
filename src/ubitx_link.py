@@ -466,7 +466,17 @@ class uBITX_Link:
                         self._ff_count = 0
                         if len(frame) > 5:
                             self._note_repeat(frame[3] + frame[4])
-                            self._process_radio_command(frame)
+                            # FIX (2026-12-28): ONE BAD REPORT MUST NOT STOP THE READER.
+                            # On a fresh chip VFO B's mode came as '/' (a blank EEPROM
+                            # byte); its handler raised, the exception left the reader,
+                            # and nothing the radio sent was heard again -- every write
+                            # "not acknowledged", every read "no reply".
+                            try:
+                                self._process_radio_command(frame)
+                            except Exception as err:
+                                console.warn(f"[rig] couldn't handle a report from the radio "
+                                             f"({type(err).__name__}: {err}): "
+                                             f"{''.join(frame)[:40]!r}")
                         continue
 
                 if len(self._buffer) > READER_MAX_FRAME:
@@ -540,6 +550,16 @@ class uBITX_Link:
         #   4. value: This is the 4 bytes between 10-13. Mostly these are characters. But
         #   in some cases the might represent hex bytes that need to be recoded into an int
         ################################################################################
+
+        def _mode_value(self, value, which):
+            """FIX (2026-12-28): a mode number the radio reported, as a name -- None (and
+            said) for one that isn't a mode: a fresh chip's blank EEPROM sends '/'."""
+            try:
+                return MODES[int(value)]
+            except (ValueError, TypeError, IndexError):
+                console.warn(f"[rig] the radio reported a mode for {which} that isn't one "
+                             f"({value!r}): left as it was")
+                return None
 
         def _extract_value(self, buffer, start, end):
             returnBuffer = ""
@@ -1543,8 +1563,11 @@ class uBITX_Link:
         #
         def cc_UX_Set_Primary_Mode(self, buffer):
             value = self._extract_value(buffer, 10, len(buffer) - 3)
-            self._model.set_mode("p", MODES[int(value)])
-            console.debug("rig", "cc_UX_Set_Primary_Mode: ", value, MODES[int(value)])
+            mode = self._mode_value(value, "the primary VFO")
+            if mode is None:
+                return
+            self._model.set_mode("p", mode)
+            console.debug("rig", "cc_UX_Set_Primary_Mode: ", value, mode)
 
             # if value == '':
             #     print("cc_UX_Set_Primary_Mode key error, buffer=", buffer)
@@ -1596,8 +1619,11 @@ class uBITX_Link:
         #
         def ca_UX_Set_VFO_A_Mode(self, buffer):
             value = self._extract_value(buffer, 10, len(buffer) - 3)
-            self._model.set_mode("a", MODES[int(value)])
-            console.debug("rig", "ca_UX_Set_VFO_A_Mode: ", value, MODES[int(value)])
+            mode = self._mode_value(value, "VFO A")
+            if mode is None:
+                return
+            self._model.set_mode("a", mode)
+            console.debug("rig", "ca_UX_Set_VFO_A_Mode: ", value, mode)
             # if (self.channelsWindow != None) and (self.channelsWindow.scanRunning):
             #     # print("***Ignoring ca command as we're scanning***")
             #     return  # ignore the VFO A command during scanning  as it can be out of order
@@ -1642,8 +1668,11 @@ class uBITX_Link:
         #
         def cb_UX_Set_VFO_B_Mode(self, buffer):
             value = self._extract_value(buffer, 10, len(buffer) - 3)
-            self._model.set_mode("b", MODES[int(value)])
-            console.debug("rig", "cb_UX_Set_VFO_B_Mode: ", value, MODES[int(value)])
+            mode = self._mode_value(value, "VFO B")
+            if mode is None:
+                return
+            self._model.set_mode("b", mode)
+            console.debug("rig", "cb_UX_Set_VFO_B_Mode: ", value, mode)
             #
             # if (self.channelsWindow != None) and (self.channelsWindow.scanRunning):
             #     return  # ignore the VFO B command during scanning as it can be out of order
