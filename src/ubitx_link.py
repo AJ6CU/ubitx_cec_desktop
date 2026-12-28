@@ -2492,7 +2492,11 @@ class uBITX_Link:
                   # the write checksum (6+1+20, 26+1+20).
                   "band_head": [0x04, 0x01, 2, 0x59, 0, 1],
                   "band_ranges_1": [0x06, 0x01, 20, 0x59, 0, 1],
-                  "band_ranges_2": [0x1A, 0x01, 20, 0x59, 0, 1]}
+                  "band_ranges_2": [0x1A, 0x01, 20, 0x59, 0, 1],
+                  # FIX (2026-12-28): CEC 2.0 only: the board it was built for (3, 4,
+                  # 5 or 6) at 1064 (0x428, EXT_UBITX_BOARD_VERSION). 1.21's Nano
+                  # has 1 KB of EEPROM: never read there.
+                  "board_version": [0x28, 0x04, 1, 0x59, 0, 1]}
     BAND_READS = ("band_head", "band_ranges_1", "band_ranges_2")
     CALLSIGN_KEY = 0x59
     CALLSIGN_MAX = 18

@@ -41,6 +41,16 @@ CAL_LIMITS = (-500_000, 500_000)    # uBITX_Link.STORED_LIMITS["master_cal"]
 MAX_ERROR_HZ = 1000     # further off than this is not looked for (70 ppm at 14 MHz)
 STEP_HZ = 100           # the coarse step through the passband
 FINE_HZ = 4             # an edge is halved down to this
+# FIX (2026-12-28): THE EDGES FROM A LINE FITTED THROUGH THE SKIRT. The SDR's
+# filter falls about 0.1 dB per Hz and SDRoxide reports whole decibels, so the
+# halving alone placed an edge only to about +-5 Hz: at the station three rounds
+# measured -7.5, -4.5, +4.5 Hz with corrections of 7.5 and 4.5 between them. Two
+# more readings either side of each edge, and a straight line through every
+# reading within EDGE_FIT_HZ of it (those clear of the noise and the top),
+# averages the rounding out.
+EDGE_FIT_HZ = 60
+EDGE_FIT_EXTRA_HZ = (-40, -20, 20, 40)
+EDGE_FIT_MARGIN_DB = 3
 # Starts beyond the furthest carrier looked for, on the side where it can't
 # be in the passband, and goes past the nearest by the widest SSB filter.
 START_BEYOND_HZ = MAX_ERROR_HZ + 100
@@ -54,6 +64,10 @@ KEY_SETTLE_MS = 600     # keyed, before the first reading
 MAX_KEY_MS = 90_000     # never keyed longer than this in one go
 GOOD_HZ = 2             # close enough: nothing written
 MAX_ROUNDS = 3          # measure, write, measure again ...
+# FIX (2026-12-28): ONE MORE ROUND AFTER A LARGE FIRST CORRECTION. A fresh chip
+# starts about 860 Hz off at 14 MHz; a correction that large lands a few hertz
+# out, and three rounds then leave no room to settle.
+BIG_FIRST_HZ = 100
 BACK_WAIT_MS = 10_000   # after a restart, for the radio to be back on the dial in USB
 BACK_POLL_MS = 250
 
@@ -66,6 +80,13 @@ BACK_POLL_MS = 250
 LEVEL_LOW_DB = 25
 LEVEL_HIGH_DB = 45
 LEVEL_MAX_STEPS = 10
+# FIX (2026-12-28): COARSE GAIN STEPS THAT STRADDLE THE WINDOW. The Airspy HF+
+# has a few gains only: at the station 15 read 46 dB over the noise, 5 read 22,
+# and the gain went back and forth between them until the steps ran out, ending
+# on the weak one (the carrier then measured to +-7 Hz). Once a step has crossed
+# the window from one side to the other, the stronger of the two is kept if it is
+# within LEVEL_STRADDLE_DB of the top, else the weaker.
+LEVEL_STRADDLE_DB = 15
 LEVEL_AWAY_HZ = 3000        # the SDR this far up: the signal out of its passband, the noise read
 GAIN_STEPS = 10             # one step of the SDR's gain: a tenth of its range
 GAIN_RETRY_SHARE = 0.3      # no carrier at all: the gain raised this share of its range, once
@@ -89,6 +110,26 @@ def new_calibration(cal, dial_hz, carrier_hz):
     dial at dial_hz, on the dial."""
     vco = XTAL_VCO_HZ + int(cal)
     return int(round(vco * float(carrier_hz) / float(dial_hz))) - XTAL_VCO_HZ
+
+
+def fit_edge(readings, edge, threshold, floor, peak, window=EDGE_FIT_HZ):
+    """FIX (2026-12-28): where a straight line through the readings near an
+    edge crosses threshold; the edge given back if too few readings or the
+    line says something odd."""
+    pts = [(h, l) for h, l in readings if abs(h - edge) <= window
+           and floor + EDGE_FIT_MARGIN_DB <= l <= peak - EDGE_FIT_MARGIN_DB]
+    if len(pts) < 3:
+        return edge
+    mh = sum(h for h, _ in pts) / len(pts)
+    ml = sum(l for _, l in pts) / len(pts)
+    sxx = sum((h - mh) ** 2 for h, _ in pts)
+    if sxx == 0:
+        return edge
+    a = sum((h - mh) * (l - ml) for h, l in pts) / sxx
+    if a == 0:
+        return edge
+    x = mh + (threshold - ml) / a
+    return x if abs(x - edge) <= window / 2.0 else edge
 
 
 def interpolate(out_pt, in_pt, threshold):
@@ -123,6 +164,8 @@ class CarrierSweep:
         self.floor = self.peak = self.threshold = None
         self.brackets = []              # [out_pt, in_pt] per edge
         self.edges = []
+        self.readings = []              # (hz, level), every one
+        self._extra = None              # FIX (2026-12-28): see EDGE_FIT_HZ
         self.center = None
         self.problem = None
         self.reads = 0
@@ -148,7 +191,10 @@ class CarrierSweep:
             self._fail("the SDR gave no signal reading")
             return
         level = float(level)
-        if self.brackets:
+        self.readings.append((hz, level))
+        if self._extra is not None:
+            self._feed_extra()
+        elif self.brackets:
             self._feed_fine(hz, level)
         else:
             self._feed_coarse(hz, level)
@@ -199,6 +245,21 @@ class CarrierSweep:
                 continue
             self._next = int(round((out_pt[0] + in_pt[0]) / 2.0))
             return
+        if self.brackets and len(self.edges) == 2 and self._extra is None:
+            self._extra = [int(round(e + d)) for e in self.edges for d in EDGE_FIT_EXTRA_HZ]
+            self._next = self._extra.pop(0)
+            return
+        self._finish_edges()
+
+    def _feed_extra(self):
+        if self._extra:
+            self._next = self._extra.pop(0)
+            return
+        self._finish_edges()
+
+    def _finish_edges(self):
+        self.edges = [fit_edge(self.readings, e, self.threshold, self.floor, self.peak)
+                      for e in self.edges]
         self.center = sum(self.edges) / 2.0
         self._next = None
 
@@ -408,6 +469,9 @@ class MasterCalibration:
     def _judge_levels(self, sig, floor, at_hz, away_hz, then, tone, steps, changed):
         contrast = sig - floor
         gain = self._gain_state()
+        if steps == 0:
+            self._level_tries = []
+        self._level_tries.append((gain[0] if gain else None, self.tone_db, contrast, floor))
         self._debug(f"levels: signal {sig:.1f}, noise {floor:.1f} ({contrast:.0f} dB over it); "
                     f"tone {f'{self.tone_db:.0f} dBFS' if tone and self.tone_db is not None else '-'}, "
                     f"SDR gain {f'{gain[0]:.0f}' if gain else '-'}")
@@ -431,6 +495,17 @@ class MasterCalibration:
                     move = ("gain", min(gain[2], gain[0] + step))
                 elif can_tone and self.tone_db + TONE_STEP_DB <= TONE_LEVEL_MAX_DB:
                     move = ("tone", self.tone_db + TONE_STEP_DB)
+        if move is not None and move[0] == "gain":
+            kept = self._straddled(contrast)
+            if kept is not None:
+                k_gain, _, contrast, floor = kept
+                if k_gain != gain[0]:
+                    self.io.set_sdr_gain(k_gain)
+                    changed = True
+                self._debug(f"levels: the gain's steps straddle {LEVEL_LOW_DB}-{LEVEL_HIGH_DB} dB: "
+                            f"gain {k_gain:.0f} kept ({contrast:.0f} dB over the noise)")
+                gain = (k_gain,) + tuple(gain[1:])
+                move = None
         if move is None:
             self.level_floor = floor
             self.level_contrast = contrast
@@ -446,6 +521,24 @@ class MasterCalibration:
             self.io.set_sdr_gain(move[1])
         self._wait(DWELL_MS, lambda: self._set_levels(at_hz, away_hz, then, tone,
                                                        steps + 1, True))
+
+    def _straddled(self, contrast):
+        """FIX (2026-12-28): see LEVEL_STRADDLE_DB. The try to keep, or None."""
+        tries = getattr(self, "_level_tries", [])
+        if len(tries) < 2:
+            return None
+        now = tries[-1]
+        if contrast < LEVEL_LOW_DB:
+            other = [t for t in tries[:-1] if t[2] > LEVEL_HIGH_DB and t[1] == now[1]]
+        elif contrast > LEVEL_HIGH_DB:
+            other = [t for t in tries[:-1] if t[2] < LEVEL_LOW_DB and t[1] == now[1]]
+        else:
+            return None
+        if not other:
+            return None
+        other = other[-1]
+        strong, weak = (now, other) if now[2] > other[2] else (other, now)
+        return strong if strong[2] <= LEVEL_HIGH_DB + LEVEL_STRADDLE_DB else weak
 
     def _when_back(self, then, waited=0):
         """FIX (2026-12-27): then() once the radio is back on self.dial in USB after a restart."""
@@ -547,7 +640,11 @@ class MasterCalibration:
             self._finish(False, f"the carrier was {error:+.0f} Hz from the dial -- "
                                 f"too far for a calibration error")
             return
-        if self.rounds >= MAX_ROUNDS:
+        rounds = MAX_ROUNDS + (1 if abs(self.errors[0]) > BIG_FIRST_HZ else 0)
+        if self.rounds >= rounds:
+            # FIX (2026-12-28): NOT SETTLED, SAID. At the station the last round read
+            # +4.5 Hz and the window said only that it was saved.
+            self.last["unsettled_hz"] = error
             self._finish(True, None)
             return
         new = new_calibration(self.cal, self.dial, carrier)
@@ -630,7 +727,15 @@ BFO_TONES = tuple(range(200, 3501, 100))
 # sat high (peak about 2400 Hz), and 1500 was already on its slope.
 BFO_OFFSET_TONES = (2000, 1500, 2500, 1000, 3000)
 BFO_TARGET_CENTER_HZ = 1500     # the middle of 300-2700 Hz
-BFO_GOOD_HZ = 25                # close enough: nothing written
+# FIX (2026-12-28): 40, not 25. The edges come from tones 100 Hz apart, and at the
+# station they moved 25-50 Hz between rounds with nothing changed: rounds 4 and 5
+# (+38, +12 Hz) were chasing that. 40 Hz off-centre can't be heard.
+BFO_GOOD_HZ = 40                # close enough: nothing written
+# FIX (2026-12-28): ONE EDGE SEEN AND NO WIDTH MEASURED YET: the middle placed
+# from a typical SSB filter's width. At the station round 1 saw only the high
+# edge (2133 Hz), moved the middle 1066 Hz to bring it 300 Hz inside the top
+# tone, and overshot by 370; from 2500 Hz it would have landed within 15 Hz.
+BFO_TYPICAL_WIDTH_HZ = 2500
 BFO_EDGE_DB = 6
 BFO_SLOPE = -1.0                # the middle moves down as the BFO goes up (until measured)
 BFO_MAX_STEP_HZ = 2000          # never moved further than this in one round
@@ -660,6 +765,10 @@ QUICK_TONES = (1000, 1500, 2000, 2500)
 QUICK_WIDTH_HZ = 3000
 QUICK_CONTRAST_DB = 12
 QUICK_SIDE_DB = 6           # one side must beat the other by this much
+# FIX (2026-12-28): a signal this much stronger above the dial than below it,
+# with no tone playing and no tone heard over it: stopped and said, not searched
+# round (every BFO would fail the same way).
+QUICK_STEADY_DB = 15
 BFO_SEARCH_STEP_HZ = 1500
 BFO_SEARCH_MARGIN_HZ = 500  # candidates kept this far inside the firmware's limits
 BFO_MAX_ROUNDS = 5
@@ -677,6 +786,16 @@ BFO_CARRIER_GUARD_HZ = 600
 BFO_TONE_SPAN_HZ = 2300         # the sweep for a tone: from 1100 Hz above it, this far down ...
 BFO_TONE_CLEAR_HZ = 100         # ... but never tuned below the dial + this
 BFO_CARRIER_CLEAR_DB = 6
+
+
+def board_index(board):
+    """FIX (2026-12-28): which of BFO_FIRMWARE_LIMITS a board version (CEC 2.0
+    stores it at EEPROM 1064: 3, 4, 5 or 6) uses; None if not known."""
+    try:
+        board = int(board)
+    except (TypeError, ValueError):
+        return None
+    return {3: 1, 4: 1, 5: 0, 6: 0}.get(board)
 
 
 def bfo_limits(bfo):
@@ -758,10 +877,19 @@ class BFOCalibration(MasterCalibration):
     a restart are MasterCalibration's.
     """
 
-    def __init__(self, io, bfo, target=BFO_TARGET_CENTER_HZ):
+    def __init__(self, io, bfo, target=BFO_TARGET_CENTER_HZ, board=None):
         stored = int(bfo)
-        self.stored_valid = bfo_valid(stored)
-        super().__init__(io, stored if self.stored_valid else BFO_FIRMWARE_SUBSTITUTES[0])
+        # FIX (2026-12-28): THE BOARD, WHEN KNOWN (CEC 2.0 stores it): its own range
+        # and default only -- no trying the other board's.
+        self.board = board_index(board)
+        if self.board is None:
+            self.stored_valid = bfo_valid(stored)
+            substitute = BFO_FIRMWARE_SUBSTITUTES[0]
+        else:
+            lo, hi = BFO_FIRMWARE_LIMITS[self.board]
+            self.stored_valid = lo <= stored <= hi
+            substitute = BFO_FIRMWARE_SUBSTITUTES[self.board]
+        super().__init__(io, stored if self.stored_valid else substitute)
         self.old_cal = stored
         self.start_cal = self.cal       # the step limit counts from here (or from the search's find)
         self.searched = None            # the BFO the filter was found at, if searched
@@ -816,7 +944,8 @@ class BFOCalibration(MasterCalibration):
             self._debug(f"{why}: setting a known one first")
             self.io.progress("The SSB BFO isn't set: trying each board's default…")
             self.search_reason = why
-            self._candidates = unset_candidates()
+            self._candidates = (unset_candidates() if self.board is None else
+                                search_candidates(BFO_FIRMWARE_LIMITS[self.board]))
             self._search_next()
             return
         self._quick(lambda verdict: self._after_quick_first(verdict, boosted))
@@ -852,14 +981,16 @@ class BFOCalibration(MasterCalibration):
         step(0)
 
     def _quick_verdict(self, readings):
-        # The noise: the lower of the two sides' -- a strong signal inside one
-        # side's wide window would otherwise lift that side's noise to its own level.
-        floors = [readings[n].get(None) for n in ("USB", "LSB") if readings[n].get(None) is not None]
-        noise = min(floors) if floors else None
+        # FIX (2026-12-28): EACH SIDE AGAINST ITS OWN NOISE (the reading with no
+        # tone). With the lower of the two, the radio's leftover carrier -- 860 Hz
+        # below the dial on a fresh chip with no master calibration -- counted as
+        # tones heard below the dial (30 dB against 28 above it). A steady signal
+        # in a side's window is no tone: only what the tones add counts.
+        floors = {n: readings[n].get(None) for n in ("USB", "LSB")}
 
         def side(name):
             got = readings[name]
-            floor = noise
+            floor = floors[name]
             levels = [got.get(t) for t in QUICK_TONES if got.get(t) is not None]
             if floor is None or not levels:
                 return None, 0
@@ -875,11 +1006,25 @@ class BFOCalibration(MasterCalibration):
             return "usb", usb_n, usb
         if lsb_n and (usb is None or lsb >= usb + QUICK_SIDE_DB):
             return "lsb", lsb_n, lsb
+        fu, fl = floors["USB"], floors["LSB"]
+        if not usb_n and None not in (fu, fl) and fu >= fl + QUICK_STEADY_DB:
+            return "steady", 0, fu - fl
         return "none", 0, None
+
+    def _steady(self, verdict):
+        """FIX (2026-12-28): see QUICK_STEADY_DB."""
+        self._stop(f"a steady signal {verdict[2]:.0f} dB over the noise is on the SDR just "
+                   f"above the dial with no tone playing, and the tones weren't heard over "
+                   f"it. Move to a clear frequency (or check that nothing else is playing "
+                   f"into the radio), then run this again. Nothing was written")
 
     def _after_quick_first(self, verdict, boosted):
         kind = verdict[0]
+        if kind == "steady":
+            self._steady(verdict)
+            return
         if kind == "usb":
+            self._quick_heard = True
             self._measure_from_here()
             return
         if kind == "none" and not boosted:
@@ -931,7 +1076,11 @@ class BFOCalibration(MasterCalibration):
 
     def _after_search_quick(self, verdict):
         kind, heard, _ = verdict
+        if kind == "steady":
+            self._steady(verdict)
+            return
         if kind == "usb" and heard >= 2:
+            self._quick_heard = True
             self.searched = self.start_cal = self.cal
             self.limits = bfo_limits(self.cal)      # FIX (2026-12-28): a V3/V4's, if found there
             self._debug(f"the crystal filter found with SSB BFO {self.cal}")
@@ -940,14 +1089,16 @@ class BFOCalibration(MasterCalibration):
         self._search_next()
 
     def _search_failed(self):
-        back_to = self.old_cal if self.stored_valid else BFO_FIRMWARE_DEFAULTS[0]
+        back_to = (self.old_cal if self.stored_valid else
+                   BFO_FIRMWARE_DEFAULTS[self.board or 0])
         lo, hi = self.limits
-        if not self.stored_valid:
+        if not self.stored_valid and self.board is None:
             lo, hi = BFO_FIRMWARE_LIMITS[0][0], f"{BFO_FIRMWARE_LIMITS[0][1]} (and a V3/V4's default)"
+        board_note = (" (That range is a uBITX V5/V6's; a V3/V4 has a 12 MHz filter.)"
+                      if self.board is None and lo == BFO_FIRMWARE_LIMITS[0][0] else "")
         problem = (f"{self.search_reason}, and no SSB BFO from {lo} to {hi} let the tones "
                    f"through in USB. Check the audio cable and the sound device chosen, and "
-                   f"its output volume. (That range is a uBITX V5/V6's; a V3/V4 has a 12 MHz "
-                   f"filter.) The SSB BFO was put back to {back_to}")
+                   f"its output volume.{board_note} The SSB BFO was put back to {back_to}")
         self.io.progress(f"Nothing found: putting the SSB BFO back to {back_to}…")
 
         def back(ok=True):
@@ -966,6 +1117,14 @@ class BFOCalibration(MasterCalibration):
         if self.cancelled:
             return
         if k >= len(BFO_OFFSET_TONES):
+            if getattr(self, "_quick_heard", False):
+                # FIX (2026-12-28): HEARD, BUT NOT WHERE EXPECTED. At the station, with
+                # no master calibration, the radio was 860 Hz off and every tone fell
+                # outside the sweep: the cable was blamed.
+                self._stop("the test tones were heard, but not at the frequencies they "
+                           "should be: the radio's frequency is likely off. Run the master "
+                           "calibration first, then this. Nothing was written")
+                return
             self._stop("none of the test tones came through: check the audio cable to "
                        "the radio and the audio device chosen")
             return
@@ -1208,8 +1367,14 @@ class BFOCalibration(MasterCalibration):
             # bounced between the two ends until the rounds ran out.
             if low is None:
                 want = (BFO_TONES[-1] - BFO_EDGE_MARGIN_HZ) - high
+                typical = self.target - (high - BFO_TYPICAL_WIDTH_HZ / 2.0)
             else:
                 want = (BFO_TONES[0] + BFO_EDGE_MARGIN_HZ) - low
+                typical = self.target - (low + BFO_TYPICAL_WIDTH_HZ / 2.0)
+            # FIX (2026-12-28): see BFO_TYPICAL_WIDTH_HZ -- the typical width's
+            # placement where it moves the same way, not past the margin's step
+            if typical * want > 0 and 100 <= abs(typical) <= abs(want):
+                want = typical
             want = int(max(-BFO_MAX_STEP_HZ, min(BFO_MAX_STEP_HZ, want)))
             if abs(want) < 100:
                 self._finish(False, "the passband was wider than the tones can measure "

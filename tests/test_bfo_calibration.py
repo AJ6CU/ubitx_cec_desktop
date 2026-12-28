@@ -237,9 +237,11 @@ def _():
     s = Sim(center0=1900)
     s.fixed = (1500, 0.0)                          # 30 dB over our tones, always at 1500 Hz
     r = s.run(C.BFOCalibration(s, s.bfo))
-    assert not r["ok"] and "stayed put" in r["problem"] and s.writes == [], r
+    # 2026-12-28: caught by the quick check now (a steady signal, each side against
+    # its own noise), before the follow check would
+    assert not r["ok"] and s.writes == [], r
+    assert "stayed put" in r["problem"] or "steady signal" in r["problem"], r
     assert s.keyed is False and s.tone_hz is None
-    assert any(t.startswith("follow check") for t in s.debug_log)
 
 @case("a tone stuck at its first frequency: refused (it doesn't follow)")
 def _():
@@ -392,5 +394,58 @@ def _():
     r = s.run(C.BFOCalibration(s, 0xFFFFFFFF))
     assert s.writes and s.writes[0] == 11_056_500, s.writes
     assert r["ok"], r
+
+@case("one edge seen in round 1 (Mark, 2026-12-28): the middle placed from a typical width, no overshoot")
+def _():
+    assert C, "no BFOCalibration"
+    s = Sim(center0=850, width=2450)                # 850 Hz middle: low edge below 200 Hz
+    r = s.run(C.BFOCalibration(s, s.bfo))
+    assert r["ok"], r
+    s2 = Sim(center0=850, width=2450)
+    s2.bfo = s.writes[0]
+    assert abs(s2.audio_middle() - 1500) <= 100, (s.writes, s2.audio_middle())
+
+@case("BFO_GOOD_HZ: a middle 35 Hz off is left alone (inside the 100 Hz tones' resolution)")
+def _():
+    assert C, "no BFOCalibration"
+    s = Sim(center0=1535, width=2500)
+    r = s.run(C.BFOCalibration(s, s.bfo))
+    assert r["ok"] and s.writes == [], (r, s.writes)
+
+@case("quick check: the leftover carrier off the dial below it (no master cal) isn't taken for tones")
+def _():
+    assert C, "no BFOCalibration"
+    s = Sim(center0=1500, width=2500)
+    s.fixed = (-860, -20.0)                         # 10 dB over our tones, steady, below the dial
+    r = s.run(C.BFOCalibration(s, s.bfo))
+    assert r["ok"] and r["searched"] is None, r
+    assert not any("wrong sideband" in t for t in s.debug_log), [t for t in s.debug_log if "quick" in t]
+    assert any("quick check" in t and "(0)" in t for t in s.debug_log), [t for t in s.debug_log if "quick" in t]
+
+@case("tones heard in the quick check but never placed: the master calibration blamed, not the cable")
+def _():
+    assert C, "no BFOCalibration"
+    s = Sim()
+    cal = C.BFOCalibration(s, s.bfo)
+    cal._quick_heard = True
+    cal._find_offset(len(C.BFO_OFFSET_TONES))
+    assert "master calibration" in s.result["problem"] and "cable" not in s.result["problem"], s.result
+
+@case("the board known (CEC 2.0, V4): an unset BFO searched on the 12 MHz filter only")
+def _():
+    assert C, "no BFOCalibration"
+    f_mid = 11_996_500 + 1700
+    s = Sim(bfo=11_997_000, center0=f_mid - 11_997_000, width=2400)
+    r = s.run(C.BFOCalibration(s, 0xFFFFFFFF, board=4))
+    assert r["ok"] and s.writes[0] == 11_996_500, (r, s.writes[:3])
+    assert all(11_990_000 <= w <= 12_010_000 for w in s.writes), s.writes
+
+@case("the board known (V6): a V3/V4's value stored is unset for it")
+def _():
+    assert C, "no BFOCalibration"
+    s = Sim(bfo=11_052_000, center0=MARK_F_MID - 11_052_000, width=2600)
+    r = s.run(C.BFOCalibration(s, 11_996_500, board=6))
+    assert r["old_unset"] and s.writes[0] == 11_056_500, (r, s.writes[:3])
+    assert all(11_048_000 <= w <= 11_060_000 for w in s.writes), s.writes
 
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")

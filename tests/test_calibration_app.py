@@ -288,7 +288,7 @@ def _():
     assert "gv.config.set_Radio_Audio_Output" in body
     assert "self._calibration_start(dialog, state[\"kind\"])" in body
     start = src[src.index("    def _calibration_start(self"):src.index("    def _close_tone_player(self):")]
-    assert "tone_player.TonePlayer(device)" in start and "calibration.BFOCalibration(io, value)" in start
+    assert "tone_player.TonePlayer(device)" in start and "calibration.BFOCalibration(io, value, board=board)" in start
     done = src[src.index("    def _calibration_done(self"):src.index("    @staticmethod\n    def _calibration_text")]
     assert "self._close_tone_player()" in done
 
@@ -443,5 +443,80 @@ def _():
         assert w.stored == []
     finally:
         undo()
+
+def with_new(w, names):
+    """FIX (2026-12-28): methods added in 0037, lifted onto an app()."""
+    import types, calibration as calmod
+    ns = dict(C, console=quiet, calibration=calmod)
+    for name, fn in lift(APP, "UbitxCecDesktop", names, ns).items():
+        setattr(w, name, types.MethodType(fn, w))
+    return w
+
+@case("app: the board version read on CEC 2.0 only, from EEPROM 1064")
+def _():
+    w = with_new(app(firmware="+v2.00"), ("_calibration_board",))
+    asked = []
+    def read(names):
+        asked.append(names)
+        w.timers.append(lambda: w.model.eeprom_settings.update(board_version=[4]))
+    w.connection.read_settings = read
+    got = []
+    w._calibration_board(got.append); run(w)
+    assert got == [4] and asked == [("board_version",)], (got, asked)
+    w = with_new(app(firmware="+v1.210"), ("_calibration_board",))
+    w.connection.read_settings = lambda names: asked.append(("1.21", names))
+    got = []
+    w._calibration_board(got.append); run(w)
+    assert got == [None] and asked == [("board_version",)], (got, asked)
+    w = with_new(app(firmware="+v2.00", eeprom_settings={"board_version": [0xFF]}),
+                 ("_calibration_board",))
+    got = []
+    w._calibration_board(got.append)
+    assert got == [None], got
+    src = open("ubitx_link.py").read()
+    assert '"board_version": [0x28, 0x04, 1, 0x59, 0, 1]' in src
+
+@case("app: the SSB BFO calibration refused with the master calibration unset (Mark, 2026-12-28)")
+def _():
+    for stored, ok in ((-1, False), (0, False), (0xFFFFFFFF, False), (-54709, True)):
+        w = with_new(app(eeprom_settings={"master_cal": stored}), ("_calibration_master_check",))
+        got = []
+        w._calibration_master_check("bfo", got.append)
+        assert (got == [None]) == ok, (stored, got)
+        if not ok:
+            assert "Run the master calibration first" in got[0], got
+    w = with_new(app(eeprom_settings={"master_cal": -1}), ("_calibration_master_check",))
+    got = []
+    w._calibration_master_check("master", got.append)
+    assert got == [None], got
+    src = open(APP).read()
+    start = src[src.index("    def _calibration_start(self"):src.index("    def _calibration_board(self")]
+    assert "self._calibration_master_check(" in start and "self._calibration_board(" in start
+
+@case("app: the board known (a V4): the master calibration's first BFO is its own, no other board tried")
+def _():
+    w = app(eeprom_settings={"ssb_bfo": 0xFFFFFFFF})
+    started = []
+    cal = SimpleNamespace(start=lambda: started.append(True), board=1)
+    w._calibration = cal
+    w._calibration_bfo_first({"status": lambda t: None}, lambda t: None)
+    run(w)
+    assert w.stored == [("ssb_bfo", 11_996_500)] and started == [True], w.stored
+    w, undo = board_app()
+    try:
+        w._calibration = SimpleNamespace(kind="master", board=0)
+        assert w._calibration_other_board({"status": lambda t: None},
+                                          {"ok": False, "problem": NO_CARRIER, "old_cal": -1,
+                                           "bfo_set": 11_056_500}) is False
+        assert w.stored == []
+    finally:
+        undo()
+
+@case("app: a master calibration not settled says so")
+def _():
+    text = app()._calibration_text({"ok": True, "old_cal": -53959, "new_cal": -54709,
+                                    "errors": [-7.5, -4.5, 4.5], "dial_hz": 14005600,
+                                    "unsettled_hz": 4.5})
+    assert "Not settled" in text and "+4.5 Hz" in text, text
 
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")

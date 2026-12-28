@@ -6749,6 +6749,12 @@ class UbitxCecDesktop(sCTk):
             if value is None:
                 give_up(f"The radio didn't send its {what['name']}. Try again.")
                 return
+            # FIX (2026-12-28): the board (CEC 2.0 stores it), and for the SSB BFO
+            # the master calibration checked first
+            self._calibration_board(lambda board: self._calibration_master_check(
+                kind, lambda why: give_up(why) if why else go(value, board)))
+
+        def go(value, board):
             problem = self._calibration_problem()
             if problem or not self.sdr.begin_calibration():
                 give_up(problem or "The SDR can't be used for this.")
@@ -6759,15 +6765,81 @@ class UbitxCecDesktop(sCTk):
                 self.connection.set_mode_everywhere("USB")
             io = self._calibration_io(dialog)
             if kind == "bfo":
-                self._calibration = calibration.BFOCalibration(io, value)
+                self._calibration = calibration.BFOCalibration(io, value, board=board)
             else:
                 self._calibration = calibration.MasterCalibration(io, value)
             self._calibration.kind = kind
+            self._calibration.board = calibration.board_index(board)
             if kind == "master":
                 self._calibration_bfo_first(dialog, give_up)
                 return
             self.after(CAL_MODE_SETTLE_MS, self._calibration.start)
         self._calibration_read(got, what["setting"])
+
+    def _calibration_board(self, then):
+        """
+        FIX (2026-12-28): THE BOARD, FROM CEC 2.0's EEPROM (1064: 3, 4, 5 or 6), so
+        the SSB BFO's default and range are that board's and no other is tried.
+        then(board), or then(None) on other firmware (1.21 doesn't store it), if
+        it isn't read, or if it isn't a board version.
+        """
+        if not str(getattr(self.model, "firmware", "")).strip().startswith("+v2"):
+            then(None)
+            return
+        settings = self.model.eeprom_settings
+
+        def value():
+            raw = settings.get("board_version")
+            board = raw[0] if isinstance(raw, (list, tuple)) and raw else raw
+            return board if calibration.board_index(board) is not None else None
+
+        if "board_version" in settings:
+            then(value())
+            return
+        self.connection.read_settings(("board_version",))
+
+        def wait(waited):
+            if "board_version" in settings:
+                board = value()
+                console.debug("rig", f"[cal] the board version in the radio: "
+                                     f"{settings.get('board_version')} -> {board}")
+                then(board)
+            elif waited >= CAL_READ_WAIT_MS:
+                console.debug("rig", "[cal] the board version wasn't read: both boards' "
+                                     "values allowed")
+                then(None)
+            else:
+                self.after(CAL_POLL_MS, lambda: wait(waited + CAL_POLL_MS))
+        wait(0)
+
+    def _calibration_master_check(self, kind, then):
+        """
+        FIX (2026-12-28): THE SSB BFO NEEDS THE MASTER CALIBRATION FIRST. On a
+        fresh chip (master calibration erased) the radio was 860 Hz off at 14 MHz,
+        the tones fell outside every sweep, and the audio cable was blamed.
+        then(None) to go on, then(the reason) to stop. The master calibration
+        itself needs nothing.
+        """
+        if kind != "bfo":
+            then(None)
+            return
+
+        def got(cal):
+            if cal is None:
+                then("The radio didn't send its master calibration, which the SSB BFO "
+                     "calibration checks first. Try again.")
+                return
+            cal = int(cal)
+            if cal >= 1 << 31:
+                cal -= 1 << 32
+            lo, hi = calibration.CAL_LIMITS
+            if cal in (0, -1) or not lo <= cal <= hi:
+                then(f"The master calibration isn't set ({cal}), so the radio's frequency "
+                     f"is off and the tones can't be placed. Run the master calibration "
+                     f"first, then the SSB BFO.")
+                return
+            then(None)
+        self._calibration_read(got, "master_cal")
 
     def _calibration_other_board(self, dialog, result):
         """
@@ -6783,6 +6855,8 @@ class UbitxCecDesktop(sCTk):
         defaults = calibration.BFO_FIRMWARE_DEFAULTS
         if cal is None or getattr(cal, "kind", "") != "master" or not no_carrier:
             return False
+        if getattr(cal, "board", None) is not None:
+            return False            # FIX (2026-12-28): the board is known: no other to try
         if result.get("bfo_set") == defaults[0] and not getattr(cal, "other_board", False):
             other = defaults[1]
             console.debug("rig", f"[cal] no carrier with the SSB BFO at {defaults[0]} (a "
@@ -6843,10 +6917,17 @@ class UbitxCecDesktop(sCTk):
                 give_up("The radio didn't send its SSB BFO, which the master calibration "
                         "checks first. Try again.")
                 return
-            if calibration.bfo_valid(bfo):
+            # FIX (2026-12-28): the board's own range and default, when known
+            board = getattr(cal, "board", None)
+            if board is None:
+                valid = calibration.bfo_valid(bfo)
+            else:
+                lo, hi = calibration.BFO_FIRMWARE_LIMITS[board]
+                valid = lo <= int(bfo) <= hi
+            if valid:
                 self.after(CAL_MODE_SETTLE_MS, cal.start)
                 return
-            default = calibration.BFO_FIRMWARE_DEFAULTS[0]
+            default = calibration.BFO_FIRMWARE_DEFAULTS[board or 0]
             console.debug("rig", f"[cal] the stored SSB BFO {bfo} isn't one the firmware "
                                  f"accepts: set to {default} first")
             dialog["status"](f"The radio's SSB BFO isn't set ({bfo}): setting it to {default} "
@@ -6916,6 +6997,12 @@ class UbitxCecDesktop(sCTk):
             else:
                 lines.append(f"Now {errors[-1]:+.0f} Hz. Master calibration {old} → {new}, "
                              f"saved in the radio.")
+            if result.get("unsettled_hz") is not None:
+                # FIX (2026-12-28): not settled, said -- see calibration._measured
+                lines.append(f"Not settled: the last round still measured "
+                             f"{result['unsettled_hz']:+.1f} Hz (the aim is within "
+                             f"±{calibration.GOOD_HZ} Hz). Run it again; if the carrier "
+                             f"reads weak, move the pickup a little closer.")
         else:
             lines.append(f"Stopped: {result.get('problem')}.")
             if "no carrier" in str(result.get("problem")):

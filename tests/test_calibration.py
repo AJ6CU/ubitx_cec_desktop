@@ -240,7 +240,7 @@ def _():
     assert C, "no calibration module"
     s = Sim(ppm=8.0, lo=300, width=2700)       # a wide filter: the longest sweep
     s.run(C.MasterCalibration(s, 0))
-    assert s.longest_key < 40_000, s.longest_key
+    assert s.longest_key < 50_000, s.longest_key     # 2026-12-28: +8 readings for the edge fit
     s = Sim(ppm=70.0, lo=300, width=2700)      # and the furthest carrier looked for
     s.run(C.MasterCalibration(s, 0))
     assert s.longest_key < C.MAX_KEY_MS, s.longest_key
@@ -362,5 +362,84 @@ def _():
     r = s.run(C.MasterCalibration(s, 0))
     assert not r["ok"] and "changed by" in r["problem"] and "loose pickup" in r["problem"], r
     assert s.keyed is False
+
+class QuantSim(Sim):
+    """FIX (2026-12-28): SDRoxide's whole decibels."""
+    def read_level(self):
+        v = super().read_level()
+        return None if v is None else float(round(v))
+
+@case("edges fitted (Mark, 2026-12-28): whole-dB readings on a 0.1 dB/Hz skirt place the carrier to 2 Hz")
+def _():
+    # The station's SDR: about 47 dB over 470 Hz of skirt, read in whole dB.
+    errs = []
+    for k in range(40):
+        s = QuantSim(ppm=0, lo=300, width=2400, skirt=470, floor=-67.0, carrier=-21.0,
+                     noise=0.4, seed=k, dial=14_005_600)
+        s.true_vco = C.XTAL_VCO_HZ * (1 + (k * 0.37) / 14.0056e6)
+        s.keyed = True
+        centers = []
+        for side in ("USB", "LSB"):
+            sw = C.CarrierSweep(s.dial, side); s.sdrmode = side
+            while not sw.done:
+                s.tuned = sw.next_hz(); sw.feed(s.read_level())
+            assert sw.problem is None, sw.problem
+            centers.append(sw.center)
+        errs.append(C.carrier_from(*centers)[0] - s.carrier())
+    worst = max(abs(e) for e in errs)
+    assert worst < 2.5, f"worst {worst:.2f} Hz"
+    sd = (sum(e * e for e in errs) / len(errs)) ** 0.5
+    assert sd < 1.2, f"rms {sd:.2f} Hz"
+
+class StepGainSim(Sim):
+    """FIX (2026-12-28): the Airspy HF+'s coarse gains: asked for any value,
+    it takes the nearest of a few. The station's: 15 read 46 dB over the noise,
+    5 read 22."""
+    STEPS = {5.0: -45.0, 15.0: -21.0, 25.0: -11.0, 38.0: -1.0}
+    def __init__(self, gain=25.0, **kw):
+        super().__init__(floor=-67.0, **kw); self.gain = gain; self.gains = []
+    def sdr_gain(self): return self.gain
+    def sdr_gain_range(self): return (0.0, 100.0)
+    def set_sdr_gain(self, v):
+        self.gain = min(self.STEPS, key=lambda g: abs(g - float(v))); self.gains.append(self.gain)
+    def read_level(self):
+        c = self.carrier_db
+        self.carrier_db = self.STEPS[self.gain]
+        try:
+            return super().read_level()
+        finally:
+            self.carrier_db = c
+
+@case("levels: gain steps that straddle the window (Mark, 2026-12-28) -- the stronger kept, no flip-flop")
+def _():
+    s = StepGainSim(ppm=3.0)
+    r = s.run(C.MasterCalibration(s, 0))
+    assert r["ok"], r
+    assert s.gain == 15.0, (s.gain, s.gains)
+    assert len(s.gains) <= 4, s.gains
+
+@case("rounds: a large first correction gets one more round")
+def _():
+    s = Sim(ppm=60.0)                       # about 850 Hz off at 14.2 MHz
+    real = s.write_cal
+    def write_short(value, then):           # each correction lands only part way
+        s.writes.append(value)
+        s.cal = s.cal + int((value - s.cal) * 0.9)
+        s.after(3000, lambda: then(True))
+    s.write_cal = write_short
+    r = s.run(C.MasterCalibration(s, 0))
+    assert r["rounds"] == C.MAX_ROUNDS + 1, r
+
+@case("not settled (Mark, 2026-12-28): the last round's error over GOOD_HZ is reported")
+def _():
+    s = Sim(ppm=4.0)
+    def write_off(value, then):             # every write lands 5 Hz out, alternately each way
+        s.writes.append(value)
+        sign = 1 if len(s.writes) % 2 else -1
+        s.cal = value + sign * int(5 / s.dial * C.XTAL_VCO_HZ)
+        s.after(3000, lambda: then(True))
+    s.write_cal = write_off
+    r = s.run(C.MasterCalibration(s, 0))
+    assert r["ok"] and abs(r.get("unsettled_hz", 0)) > C.GOOD_HZ, r
 
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")
