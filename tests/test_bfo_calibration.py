@@ -474,4 +474,12 @@ def _():
     finally:
         C.BFO_TONES = tones
 
+@case("the lowest tone right on the edge (the station, 2026-12-29): centred without a check round")
+def _():
+    assert C, "no BFOCalibration"
+    s = Sim(bfo=11_056_500, center0=905, width=2350, skirt=0.05)
+    r = s.run(C.BFOCalibration(s, s.bfo))
+    assert r["ok"] and r["rounds"] == 2 and len(s.writes) == 1, (r["rounds"], s.writes)
+    assert abs(s.audio_middle() - 1500) <= C.BFO_GOOD_HZ, s.audio_middle()
+
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")

@@ -276,7 +276,7 @@ def _():
     s.run(C.MasterCalibration(s, 0))
     assert any("USB SDR" in t for t in s.debug_log) and any("LSB SDR" in t for t in s.debug_log)
     assert any(t.startswith("unkeyed") for t in s.debug_log)
-    assert sum(t.startswith("round ") for t in s.debug_log) == len(s.writes) + 1, s.debug_log[-3:]
+    assert sum(t.startswith("round ") and ": carrier " in t for t in s.debug_log) == len(s.writes) + 1, s.debug_log[-3:]
 
 @case("after the restart, a round waits for the radio to be back on the dial in USB")
 def _():
@@ -454,5 +454,36 @@ def _():
     s = Sim(ppm=4.0)
     r = s.run(C.MasterCalibration(s, 0))
     assert "unchecked" not in r, r
+
+class JitterSim(Sim):
+    """FIX (2026-12-29): each keying measures the carrier a few hertz off, as at
+    the station (-5.5, +2.9, -5.9 Hz after corrections of +5.5 and -2.9)."""
+    def __init__(self, jitter=4.0, **kw):
+        super().__init__(**kw); self.jitter = jitter; self.j = 0.0; self.jr = random.Random(kw.get("seed", 1) + 7)
+    def key(self, on):
+        if on and not self.keyed:
+            self.j = self.jr.uniform(-self.jitter, self.jitter)
+        super().key(on)
+    def carrier(self):
+        return super().carrier() + self.j
+    def true_error(self):
+        return self.dial * self.true_vco / (C.XTAL_VCO_HZ + self.cal) - self.dial
+
+@case("readings good to +-4 Hz (the station, 2026-12-29): the rounds averaged, the spread said, and the result within 3 Hz")
+def _():
+    worst = 0.0
+    for seed in range(12):
+        s = JitterSim(ppm=60.0, seed=seed)      # a fresh chip's ~850 Hz first
+        r = s.run(C.MasterCalibration(s, 0))
+        assert r["ok"], r
+        assert r.get("averaged", 0) >= 2 and "spread_hz" in r, r
+        worst = max(worst, abs(s.true_error()))
+    assert worst <= 3.0, f"worst true error {worst:.1f} Hz"
+
+@case("readings that agree: settled in as few rounds as before, nothing averaged away")
+def _():
+    s = Sim(ppm=8.0)
+    r = s.run(C.MasterCalibration(s, 0))
+    assert r["ok"] and r["rounds"] <= 3 and "unsettled_hz" not in r, r
 
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")

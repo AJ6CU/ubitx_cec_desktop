@@ -525,4 +525,11 @@ def _():
                                     "errors": [-19.6, -1.6], "dial_hz": 14005600, "unchecked": True})
     assert "couldn't confirm" in text, text
 
+@case("app: an averaged master calibration says how well the rounds agree")
+def _():
+    text = app()._calibration_text({"ok": True, "old_cal": -1, "new_cal": -54605,
+                                    "errors": [-868.4, -5.5, 2.9, -5.9], "dial_hz": 14005600,
+                                    "averaged": 3, "spread_hz": 4.4})
+    assert "agree to ±4.4 Hz" in text and "-54605" in text, text
+
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")

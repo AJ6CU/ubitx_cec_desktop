@@ -6994,6 +6994,11 @@ class UbitxCecDesktop(sCTk):
         if result.get("ok"):
             if new == old:
                 lines.append("That's within the measurement's accuracy: nothing was changed.")
+            elif result.get("averaged"):
+                # FIX (2026-12-29): see calibration.AVERAGE_HZ
+                lines.append(f"The last {result['averaged']} rounds agree to "
+                             f"±{result.get('spread_hz', 0):.1f} Hz; their average is saved. "
+                             f"Master calibration {old} → {new}, saved in the radio.")
             else:
                 lines.append(f"Now {errors[-1]:+.0f} Hz. Master calibration {old} → {new}, "
                              f"saved in the radio.")

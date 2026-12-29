@@ -68,6 +68,14 @@ MAX_ROUNDS = 3          # measure, write, measure again ...
 # starts about 860 Hz off at 14 MHz; a correction that large lands a few hertz
 # out, and three rounds then leave no room to settle.
 BIG_FIRST_HZ = 100
+# FIX (2026-12-29): THE ROUNDS AVERAGED, NOT CHASED. At the station, after the
+# large first correction, three rounds read -5.5, +2.9, -5.9 Hz with corrections
+# of +5.5 and -2.9 between them: each reading is good to about +-4 Hz, and
+# correcting from the last one alone chases that. Each round within AVERAGE_HZ
+# of the dial says where the calibration should be; the value written is their
+# average, and at the end the spread between them is reported.
+AVERAGE_HZ = 50
+SETTLED_SPREAD_HZ = 5   # rounds this close together: settled, as far as can be measured
 BACK_WAIT_MS = 10_000   # after a restart, for the radio to be back on the dial in USB
 BACK_POLL_MS = 250
 
@@ -307,6 +315,7 @@ class MasterCalibration:
         self.level_floor = None
         self._round_peak = None         # FIX (2026-12-28): see LEVEL_JUMP_DB
         self.errors = []
+        self.ideals = []                # FIX (2026-12-29): see AVERAGE_HZ
         self.rounds = 0
         self.cancelled = False
         self._keyed = False
@@ -646,7 +655,13 @@ class MasterCalibration:
         self._debug(f"round {self.rounds}: carrier {carrier:.1f} Hz, dial {self.dial} Hz, "
                     f"error {error:+.1f} Hz, filter offset {offset:.0f} Hz")
         self.last.update({"carrier_hz": carrier, "dial_hz": self.dial, "offset_hz": offset})
-        if abs(error) <= GOOD_HZ:
+        ideal = new_calibration(self.cal, self.dial, carrier)
+        if abs(error) <= AVERAGE_HZ:
+            self.ideals.append(ideal)
+        # within GOOD_HZ at once: nothing written, nothing to confirm. After a
+        # correction, one reading alone is no proof (FIX 2026-12-29): a second round
+        # has to agree with it.
+        if abs(error) <= GOOD_HZ and self.rounds == 1:
             self._finish(True, None)
             return
         if abs(error) > MAX_ERROR_HZ:
@@ -654,13 +669,37 @@ class MasterCalibration:
                                 f"too far for a calibration error")
             return
         rounds = MAX_ROUNDS + (1 if abs(self.errors[0]) > BIG_FIRST_HZ else 0)
-        if self.rounds >= rounds:
+        last_round = self.rounds >= rounds
+        if len(self.ideals) >= 2:
+            new = int(round(sum(self.ideals) / len(self.ideals)))
+            hz = [(c - new) / float(XTAL_VCO_HZ) * self.dial for c in self.ideals]
+            spread = (max(hz) - min(hz)) / 2.0
+            self.last.update(averaged=len(self.ideals), spread_hz=spread)
+            self._debug(f"round {self.rounds}: {len(self.ideals)} rounds say {self.ideals}; "
+                        f"their average {new}, spread +-{spread:.1f} Hz")
+            # settled: the rounds agree, and the average is what's in the radio
+            near = abs((new - self.cal) / float(XTAL_VCO_HZ) * self.dial) <= GOOD_HZ
+            if near and spread <= SETTLED_SPREAD_HZ:
+                self._finish(True, None)
+                return
+            if last_round:
+                # FIX (2026-12-28/29): NOT SETTLED, SAID -- unless the rounds agree, in
+                # which case their average is written as the last step
+                if spread > SETTLED_SPREAD_HZ:
+                    self.last["unsettled_hz"] = error
+                if near:
+                    self._finish(True, None)
+                    return
+                self._write_final(new)
+                return
+        elif last_round:
             # FIX (2026-12-28): NOT SETTLED, SAID. At the station the last round read
             # +4.5 Hz and the window said only that it was saved.
             self.last["unsettled_hz"] = error
             self._finish(True, None)
             return
-        new = new_calibration(self.cal, self.dial, carrier)
+        else:
+            new = ideal
         if not CAL_LIMITS[0] <= new <= CAL_LIMITS[1]:
             self._finish(False, f"the new calibration {new} is outside the radio's limits")
             return
@@ -672,6 +711,21 @@ class MasterCalibration:
                 return
             self.cal = new
             self._round()
+        self.io.write_cal(new, back)
+
+    def _write_final(self, new):
+        """FIX (2026-12-29): the rounds' average written as the last step, not measured again."""
+        if not CAL_LIMITS[0] <= new <= CAL_LIMITS[1]:
+            self._finish(False, f"the new calibration {new} is outside the radio's limits")
+            return
+        self.io.progress(f"Writing the average, calibration {new}, and restarting the radio…")
+
+        def back(ok=True):
+            if not ok:
+                self._finish(False, "the radio did not take the new calibration")
+                return
+            self.cal = new
+            self._finish(True, None)
         self.io.write_cal(new, back)
 
     # -- keying, with the PTT kept alive and the time counted ----------------
@@ -749,6 +803,7 @@ BFO_GOOD_HZ = 40                # close enough: nothing written
 # edge (2133 Hz), moved the middle 1066 Hz to bring it 300 Hz inside the top
 # tone, and overshot by 370; from 2500 Hz it would have landed within 15 Hz.
 BFO_TYPICAL_WIDTH_HZ = 2500
+BFO_EDGE_NEAR_DB = 2         # FIX (2026-12-29): see _analyse
 BFO_EDGE_DB = 6
 BFO_SLOPE = -1.0                # the middle moves down as the BFO goes up (until measured)
 BFO_MAX_STEP_HZ = 2000          # never moved further than this in one round
@@ -1441,6 +1496,16 @@ class BFOCalibration(MasterCalibration):
                 # comes into view and both are measured next round. Already there:
                 # wider than the tones, and as centred as can be told.
                 hidden_low = self.history[-1][1] is None
+                # FIX (2026-12-29): NO CHECK NEEDED when the last tone on the hidden side
+                # is already within BFO_EDGE_NEAR_DB of the edge: the edge is just past
+                # it, so the width seen is all but the whole. At the station the 200 Hz
+                # tone sat exactly on the edge and the check cost two rounds.
+                end = points[0][1] if hidden_low else points[-1][1]
+                if end - threshold <= BFO_EDGE_NEAR_DB:
+                    self._debug(f"round {self.rounds}: the {'lowest' if hidden_low else 'highest'} "
+                                f"tone is within {BFO_EDGE_NEAR_DB} dB of the edge: centred")
+                    self._finish(True, None)
+                    return
                 seen = self.history[-1][2] if hidden_low else self.history[-1][1]
                 want = ((BFO_TONES[-1] - BFO_EDGE_MARGIN_HZ) - seen if hidden_low
                         else (BFO_TONES[0] + BFO_EDGE_MARGIN_HZ) - seen)
