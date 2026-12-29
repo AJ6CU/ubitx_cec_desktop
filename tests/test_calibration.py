@@ -442,4 +442,17 @@ def _():
     r = s.run(C.MasterCalibration(s, 0))
     assert r["ok"] and abs(r.get("unsettled_hz", 0)) > C.GOOD_HZ, r
 
+@case("unkeyed, a dead reading (-127 against -95 noise; the station, 2026-12-29): read again, then said, not taken as gone")
+def _():
+    s = Sim(ppm=4.0)
+    real = s.read_level
+    s.read_level = lambda: -127.0 if not s.keyed else real()
+    r = s.run(C.MasterCalibration(s, 0))
+    assert r.get("unchecked") is True, r
+    assert any("couldn't be made" in t for t in s.debug_log)
+    assert sum(t.startswith("unkeyed, SDR") for t in s.debug_log) >= 2 * r["rounds"], s.debug_log[-5:]
+    s = Sim(ppm=4.0)
+    r = s.run(C.MasterCalibration(s, 0))
+    assert "unchecked" not in r, r
+
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")

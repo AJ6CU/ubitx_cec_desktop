@@ -519,4 +519,10 @@ def _():
                                     "unsettled_hz": 4.5})
     assert "Not settled" in text and "+4.5 Hz" in text, text
 
+@case("app: a check that couldn't be made after unkeying is said")
+def _():
+    text = app()._calibration_text({"ok": True, "old_cal": -52905, "new_cal": -54127,
+                                    "errors": [-19.6, -1.6], "dial_hz": 14005600, "unchecked": True})
+    assert "couldn't confirm" in text, text
+
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")

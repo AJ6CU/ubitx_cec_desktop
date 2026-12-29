@@ -6997,6 +6997,11 @@ class UbitxCecDesktop(sCTk):
             else:
                 lines.append(f"Now {errors[-1]:+.0f} Hz. Master calibration {old} → {new}, "
                              f"saved in the radio.")
+            if result.get("unchecked"):
+                # FIX (2026-12-29): see calibration._check_gone
+                lines.append("The SDR gave no reading just after the radio unkeyed, so it "
+                             "couldn't confirm the signal measured was the radio's carrier "
+                             "and not a station. If the result looks wrong, run it again.")
             if result.get("unsettled_hz") is not None:
                 # FIX (2026-12-28): not settled, said -- see calibration._measured
                 lines.append(f"Not settled: the last round still measured "

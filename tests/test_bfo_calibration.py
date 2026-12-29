@@ -448,4 +448,30 @@ def _():
     assert r["old_unset"] and s.writes[0] == 11_056_500, (r, s.writes[:3])
     assert all(11_048_000 <= w <= 11_060_000 for w in s.writes), s.writes
 
+@case("the station, 2026-12-29: the lowest usable tone 300 Hz, the low edge just under it -- centred, not stepped the wrong way")
+def _():
+    assert C, "no BFOCalibration"
+    tones = C.BFO_TONES
+    C.BFO_TONES = tuple(range(300, 3501, 100))     # the 200 Hz one left out for the carrier
+    try:
+        # the station's skirts: about 0.05 dB per Hz (2100 Hz -18, 2500 Hz -35)
+        s = Sim(bfo=11_056_500, center0=905, width=2300, skirt=0.05)
+        r = s.run(C.BFOCalibration(s, s.bfo))
+        assert r["ok"] and abs(s.audio_middle() - 1500) <= C.BFO_GOOD_HZ + 10, (r, s.writes, s.audio_middle())
+        assert r["rounds"] <= 4, (r["rounds"], s.writes)
+    finally:
+        C.BFO_TONES = tones
+
+@case("a passband past both ends of the tones' strong part isn't 'barely came through' (the noise is the levels' noise)")
+def _():
+    assert C, "no BFOCalibration"
+    tones = C.BFO_TONES
+    C.BFO_TONES = tuple(range(300, 3501, 100))
+    try:
+        s = Sim(bfo=11_056_500, center0=1780, width=2750, skirt=0.02)   # soft skirts: the weakest tone only 10 dB down
+        r = s.run(C.BFOCalibration(s, s.bfo))
+        assert "barely came through" not in str(r.get("problem")), r
+    finally:
+        C.BFO_TONES = tones
+
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")

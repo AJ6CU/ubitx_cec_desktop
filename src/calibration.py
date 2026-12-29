@@ -99,6 +99,7 @@ TONE_STEP_DB = 6.0
 # correction, means the path to the SDR changed -- at the station an RF-sensing
 # T/R switch that switched over in one round and not the next (60 dB apart).
 LEVEL_JUMP_DB = 20
+DEAD_BELOW_DB = 20      # FIX (2026-12-29): see _check_gone
 PATH_CHANGED = ("the signal reaching the SDR changed by {jump:.0f} dB from one round to "
                 "the next, so the measurement can't be trusted. A T/R switch that senses "
                 "RF may not switch over at this low power: calibrate with the SDR on a "
@@ -599,12 +600,24 @@ class MasterCalibration:
         self.io.sdr_mode(sweep.sideband)
         self.io.sdr_tune(int(round(sweep.center)))
 
-        def read():
+        def read(again=False):
             if self.cancelled:
                 return
             level = self.io.read_level()
             self._debug(f"unkeyed, SDR {int(round(sweep.center))} Hz: {level} "
                         f"(keyed it was over {sweep.threshold:.1f})")
+            # FIX (2026-12-29): A READING FAR UNDER THE NOISE ISN'T "GONE". At the
+            # station the SDR read -127 just after unkeying, against noise of -64:
+            # no reading at all, which would pass any station or spur. Read once
+            # more; if it stays dead, said in the trace and the window.
+            dead = level is not None and sweep.floor is not None and level < sweep.floor - DEAD_BELOW_DB
+            if dead and not again:
+                self.io.after(KEY_SETTLE_MS + DWELL_MS, lambda: read(True))
+                return
+            if dead:
+                self._debug("unkeyed: the SDR's reading stayed far under its noise; the "
+                            "check that the signal was the radio's couldn't be made")
+                self.last["unchecked"] = True
             if level is not None and level >= sweep.threshold:
                 self._finish(False, "the signal found was still there with the radio "
                                     "unkeyed, so it isn't the radio's carrier (a station "
@@ -632,7 +645,7 @@ class MasterCalibration:
         self.errors.append(error)
         self._debug(f"round {self.rounds}: carrier {carrier:.1f} Hz, dial {self.dial} Hz, "
                     f"error {error:+.1f} Hz, filter offset {offset:.0f} Hz")
-        self.last = {"carrier_hz": carrier, "dial_hz": self.dial, "offset_hz": offset}
+        self.last.update({"carrier_hz": carrier, "dial_hz": self.dial, "offset_hz": offset})
         if abs(error) <= GOOD_HZ:
             self._finish(True, None)
             return
@@ -1337,6 +1350,12 @@ class BFOCalibration(MasterCalibration):
             return
         low, high, peak, threshold = passband_edges(points)
         floor = min(l for _, l in points)
+        # FIX (2026-12-29): the noise measured when the levels were set, where
+        # there is one: with the passband reaching past both ends of the tones the
+        # weakest tone was still in it, and a good passband was called "barely
+        # came through" (13 dB against 23.5 at the station).
+        if self.level_floor is not None:
+            floor = min(floor, self.level_floor)
         if self._path_jumped(peak):
             return
         self.last = {"low_hz": low, "high_hz": high, "target_hz": self.target,
@@ -1350,6 +1369,24 @@ class BFOCalibration(MasterCalibration):
                                 "not a crystal filter's shape")
             return
         self.history.append((self.cal, low, high))
+        estimated = False
+        if (low is None) != (high is None) and self.width is None:
+            # FIX (2026-12-29): ONE EDGE, NO WIDTH YET: the other edge estimated from
+            # a typical width -- but never inside the tones the passband was seen
+            # to reach. At the station round 2 had its high edge at 2800 Hz and the
+            # low beyond the lowest tone kept (300 Hz, the 200 Hz one left out for
+            # the carrier): from 2500 Hz that is centred, but 0037 then stepped
+            # 400 Hz the wrong way to bring the low edge into view.
+            if low is None:
+                width = max(BFO_TYPICAL_WIDTH_HZ, high - points[0][0])
+                low = high - width
+            else:
+                width = max(BFO_TYPICAL_WIDTH_HZ, points[-1][0] - low)
+                high = low + width
+            estimated = True
+            self._debug(f"round {self.rounds}: one edge beyond the tones; from a typical "
+                        f"{BFO_TYPICAL_WIDTH_HZ} Hz width (at least what was seen), "
+                        f"{low:.0f}-{high:.0f} Hz")
         if (low is None) != (high is None) and self.width is not None:
             # FIX (2026-12-27): ONE EDGE BEYOND THE TONES, THE WIDTH ALREADY
             # MEASURED: the other edge places the middle. At the station the
@@ -1365,16 +1402,12 @@ class BFOCalibration(MasterCalibration):
             # the edge seen is brought BFO_EDGE_MARGIN_HZ inside the tones. A
             # fixed 600 Hz step pushed a 2.7 kHz filter's seen edge out, and it
             # bounced between the two ends until the rounds ran out.
+            # (FIX 2026-12-29: no longer reached -- one edge is now always completed
+            # above, from the width measured or a typical one)
             if low is None:
                 want = (BFO_TONES[-1] - BFO_EDGE_MARGIN_HZ) - high
-                typical = self.target - (high - BFO_TYPICAL_WIDTH_HZ / 2.0)
             else:
                 want = (BFO_TONES[0] + BFO_EDGE_MARGIN_HZ) - low
-                typical = self.target - (low + BFO_TYPICAL_WIDTH_HZ / 2.0)
-            # FIX (2026-12-28): see BFO_TYPICAL_WIDTH_HZ -- the typical width's
-            # placement where it moves the same way, not past the margin's step
-            if typical * want > 0 and 100 <= abs(typical) <= abs(want):
-                want = typical
             want = int(max(-BFO_MAX_STEP_HZ, min(BFO_MAX_STEP_HZ, want)))
             if abs(want) < 100:
                 self._finish(False, "the passband was wider than the tones can measure "
@@ -1390,17 +1423,32 @@ class BFOCalibration(MasterCalibration):
                                     f"({low:.0f}-{high:.0f} Hz): that isn't the radio's SSB filter, "
                                     f"so nothing was written")
                 return
-            if self.width is None or None not in self.history[-1][1:]:
+            if not estimated and (self.width is None or None not in self.history[-1][1:]):
                 self.width = high - low
             error = center - self.target
             self.errors.append(error)
             self.last.update(center_hz=center, width_hz=high - low)
             self._debug(f"round {self.rounds}: passband {low:.0f}-{high:.0f} Hz, middle "
                         f"{center:.0f} Hz ({error:+.0f}), BFO {self.cal}")
-            if abs(error) <= BFO_GOOD_HZ:
+            if abs(error) <= BFO_GOOD_HZ and not estimated:
                 self._finish(True, None)
                 return
             want = -error
+            if estimated and abs(error) <= BFO_GOOD_HZ:
+                # FIX (2026-12-29): CENTRED ONLY BY THE ESTIMATE, which is a lower
+                # bound on the width: checked by bringing the edge seen
+                # BFO_EDGE_MARGIN_HZ inside the end of the tones, so the hidden one
+                # comes into view and both are measured next round. Already there:
+                # wider than the tones, and as centred as can be told.
+                hidden_low = self.history[-1][1] is None
+                seen = self.history[-1][2] if hidden_low else self.history[-1][1]
+                want = ((BFO_TONES[-1] - BFO_EDGE_MARGIN_HZ) - seen if hidden_low
+                        else (BFO_TONES[0] + BFO_EDGE_MARGIN_HZ) - seen)
+                if abs(want) < 100:
+                    self._finish(True, None)
+                    return
+                self._debug(f"round {self.rounds}: centred by the estimate only; the middle "
+                            f"moved {want:+.0f} Hz to bring the other edge into the tones")
         if self.rounds >= BFO_MAX_ROUNDS:
             self._finish(error is not None, None if error is not None else
                          "an edge of the passband stayed beyond the tones")
