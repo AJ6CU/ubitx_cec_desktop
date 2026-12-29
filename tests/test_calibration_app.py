@@ -532,4 +532,9 @@ def _():
                                     "averaged": 3, "spread_hz": 4.4})
     assert "agree to ±4.4 Hz" in text and "-54605" in text, text
 
+@case("the words: the radio itself warmed up first (Mark, 2026-12-29)")
+def _():
+    assert "Let the radio itself warm up for 30 minutes" in open(APP).read()
+    assert "Let the radio warm up first" in open("help/index.html").read()
+
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")

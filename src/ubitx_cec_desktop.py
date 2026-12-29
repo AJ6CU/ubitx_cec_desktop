@@ -7072,7 +7072,10 @@ class UbitxCecDesktop(sCTk):
                    "next to the dummy load: that picks up the radio steadily at any "
                    "power. Start with the SDR's RF gain low.\n"
                    "  •  Tune to a frequency in a band. Each measurement keys the radio "
-                   "for up to about a minute.\n\n"
+                   "for up to about a minute.\n"
+                   # FIX (2026-12-29): the radio's own warm-up (the station: up to 20 Hz cold)
+                   "  •  Let the radio itself warm up for 30 minutes or so first, not only "
+                   "the SDR: a cold radio's frequency still moves.\n\n"
                    # FIX (2026-12-28): any SDR with a TCXO (Mark)
                    "The SDR is the reference. One with a TCXO (RTL-SDR Blog V3, V4 or "
                    "V4L, RSPdx, Airspy HF+) is accurate to a few hertz on HF once warmed "

@@ -624,9 +624,28 @@ class MasterCalibration:
                 self.io.after(KEY_SETTLE_MS + DWELL_MS, lambda: read(True))
                 return
             if dead:
-                self._debug("unkeyed: the SDR's reading stayed far under its noise; the "
-                            "check that the signal was the radio's couldn't be made")
-                self.last["unchecked"] = True
+                # FIX (2026-12-29, later): AND AWAY FROM IT. At the station the -127
+                # came whenever the gain had ended at 15: SDRoxide's floor with nothing
+                # in its filter at all. If the SDR reads the same away from the carrier,
+                # nothing is there at all -- no station, no spur -- and that is gone.
+                away_hz = int(round(sweep.center + LEVEL_AWAY_HZ))
+                self.io.sdr_tune(away_hz)
+
+                def away():
+                    if self.cancelled:
+                        return
+                    there = self.io.read_level()
+                    self._debug(f"unkeyed, SDR {away_hz} Hz (away): {there}")
+                    if there is not None and there < sweep.floor - DEAD_BELOW_DB:
+                        self._debug("unkeyed: nothing at all, at the carrier or away from it "
+                                    "(the SDR's floor at this gain): gone")
+                    else:
+                        self._debug("unkeyed: the SDR's reading stayed far under its noise; "
+                                    "the check that the signal was the radio's couldn't be made")
+                        self.last["unchecked"] = True
+                    self._measured()
+                self.io.after(DWELL_MS, away)
+                return
             if level is not None and level >= sweep.threshold:
                 self._finish(False, "the signal found was still there with the radio "
                                     "unkeyed, so it isn't the radio's carrier (a station "

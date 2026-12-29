@@ -446,7 +446,8 @@ def _():
 def _():
     s = Sim(ppm=4.0)
     real = s.read_level
-    s.read_level = lambda: -127.0 if not s.keyed else real()
+    # dead at the carrier only (2026-12-29, later: dead away too is the SDR's floor -- gone)
+    s.read_level = lambda: -127.0 if (not s.keyed and abs(s.tuned - s.dial) < 2000) else real()
     r = s.run(C.MasterCalibration(s, 0))
     assert r.get("unchecked") is True, r
     assert any("couldn't be made" in t for t in s.debug_log)
@@ -485,5 +486,14 @@ def _():
     s = Sim(ppm=8.0)
     r = s.run(C.MasterCalibration(s, 0))
     assert r["ok"] and r["rounds"] <= 3 and "unsettled_hz" not in r, r
+
+@case("unkeyed, nothing at all at the carrier or away from it (SDRoxide's floor at gain 15): gone, nothing said")
+def _():
+    s = Sim(ppm=4.0)
+    real = s.read_level
+    s.read_level = lambda: -127.0 if not s.keyed else real()
+    r = s.run(C.MasterCalibration(s, 0))
+    assert r["ok"] and "unchecked" not in r, r
+    assert any("(away)" in t for t in s.debug_log) and any(": gone" in t for t in s.debug_log)
 
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")
