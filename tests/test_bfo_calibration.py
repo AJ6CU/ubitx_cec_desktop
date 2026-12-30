@@ -364,9 +364,33 @@ def _():
 @case("too strong: the SDR's gain turned down first, the tone kept (an RF-sensing switch needs it)")
 def _():
     assert C, "no BFOCalibration"
-    s = Sim(center0=1900, tone_db=-40.0)              # 55 dB over the noise
+    s = Sim(center0=1900, tone_db=-45.0)              # 50 dB over the noise
     r = s.run(C.BFOCalibration(s, s.bfo))
-    assert r["ok"] and s.tone_lvl == -26.0 and s.gain < 50.0, (r, s.tone_lvl, s.gain)
+    assert r["ok"] and s.tone_lvl == -26.0 and 25.0 <= s.gain < 50.0, (r, s.tone_lvl, s.gain)
+
+@case("too strong even at a quarter of the gain's range (the station, 2026-12-30): the gain kept there, the tone turned down")
+def _():
+    assert C, "no BFOCalibration"
+    # The Airspy HF+ measured wrongly at gain 15 (a flat filter read with a rounded
+    # top, its skirts at -127); the old code turned the gain down to it for a tone
+    # 46 dB over the noise.
+    s = Sim(center0=1900, tone_db=-40.0)              # 55 dB over the noise at gain 50
+    low = []
+    real = s.set_sdr_gain
+    def set_gain(v):
+        low.append(float(v)); real(v)
+    s.set_sdr_gain = set_gain
+    r = s.run(C.BFOCalibration(s, s.bfo))
+    assert r["ok"] and abs(s.audio_middle() - 1500) <= C.BFO_GOOD_HZ, (r, s.audio_middle())
+    assert min(low) >= 25.0 and s.gain == 25.0, low
+    assert s.tone_lvl < -26.0, s.tone_lvl
+
+@case("a gain the user set under a quarter of the range is left alone, not raised or lowered")
+def _():
+    assert C, "no BFOCalibration"
+    s = Sim(center0=1900, tone_db=-20.0, gain=10.0)   # strong even at gain 10
+    r = s.run(C.BFOCalibration(s, s.bfo))
+    assert r["ok"] and s.gain == 10.0 and s.tone_lvl < -26.0, (r, s.gain, s.tone_lvl)
 
 @case("an RF-sensing T/R switch not switching once the tone is quieter: stopped, said")
 def _():

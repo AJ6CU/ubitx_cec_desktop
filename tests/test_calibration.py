@@ -396,8 +396,10 @@ class StepGainSim(Sim):
     it takes the nearest of a few. The station's: 15 read 46 dB over the noise,
     5 read 22."""
     STEPS = {5.0: -45.0, 15.0: -21.0, 25.0: -11.0, 38.0: -1.0}
-    def __init__(self, gain=25.0, **kw):
+    def __init__(self, gain=25.0, steps=None, **kw):
         super().__init__(floor=-67.0, **kw); self.gain = gain; self.gains = []
+        if steps is not None:
+            self.STEPS = steps
     def sdr_gain(self): return self.gain
     def sdr_gain_range(self): return (0.0, 100.0)
     def set_sdr_gain(self, v):
@@ -412,11 +414,19 @@ class StepGainSim(Sim):
 
 @case("levels: gain steps that straddle the window (Mark, 2026-12-28) -- the stronger kept, no flip-flop")
 def _():
-    s = StepGainSim(ppm=3.0)
+    # 2026-12-30: the same steps moved up, since the gain no longer goes under 25
+    s = StepGainSim(ppm=3.0, gain=50.0, steps={25.0: -45.0, 38.0: -21.0, 50.0: -11.0, 63.0: -1.0})
     r = s.run(C.MasterCalibration(s, 0))
     assert r["ok"], r
-    assert s.gain == 15.0, (s.gain, s.gains)
+    assert s.gain == 38.0, (s.gain, s.gains)
     assert len(s.gains) <= 4, s.gains
+
+@case("levels: the Airspy HF+'s gains (the station, 2026-12-30) -- not turned down under 25, where it measures wrongly")
+def _():
+    s = StepGainSim(ppm=3.0)                 # 25 reads 56 dB over the noise; 15 46
+    r = s.run(C.MasterCalibration(s, 0))
+    assert r["ok"] and abs(r["errors"][-1]) <= C.GOOD_HZ + 1, r
+    assert s.gain == 25.0 and all(g >= 25.0 for g in s.gains), (s.gain, s.gains)
 
 @case("rounds: a large first correction gets one more round")
 def _():

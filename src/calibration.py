@@ -97,6 +97,17 @@ LEVEL_MAX_STEPS = 10
 LEVEL_STRADDLE_DB = 15
 LEVEL_AWAY_HZ = 3000        # the SDR this far up: the signal out of its passband, the noise read
 GAIN_STEPS = 10             # one step of the SDR's gain: a tenth of its range
+# FIX (2026-12-30): NOT BELOW A QUARTER OF THE GAIN'S RANGE. At the station the
+# Airspy HF+ under SDRoxide measured wrongly at gain 15: the V4's SSB filter, flat
+# from 600 to 2500 Hz at gain 25, read with a rounded top (only 1067 Hz wide at
+# -6 dB, so refused) and its skirts at -127 exactly, the SDR's floor. Gain 15 was
+# also where the -127 after unkeying came (see _check_gone). The levels check
+# turned the gain down to 15 for a tone 46 dB over the noise, 1 dB too strong.
+# The calibration now turns the gain down no further than this share of its
+# range; a signal still too strong there is measured as it is (the master
+# calibration) or the tone turned down (the SSB BFO). A gain the user had set
+# lower is left alone, not raised.
+GAIN_MIN_SHARE = 0.25
 GAIN_RETRY_SHARE = 0.3      # no carrier at all: the gain raised this share of its range, once
 TONE_LEVEL_START_DB = -26.0 # of full scale
 TONE_LEVEL_MIN_DB = -50.0
@@ -495,8 +506,9 @@ class MasterCalibration:
                 # radio's leftover carrier (which doesn't follow it) 14 dB over the
                 # tones at the station, and the tones' power under what an
                 # RF-sensing T/R switch needs to switch over.
-                if gain and gain[0] > gain[1]:
-                    move = ("gain", max(gain[1], gain[0] - step))
+                low = gain[1] + (gain[2] - gain[1]) * GAIN_MIN_SHARE if gain else None
+                if gain and gain[0] > low:
+                    move = ("gain", max(low, gain[0] - step))
                 elif can_tone and self.tone_db - TONE_STEP_DB >= TONE_LEVEL_MIN_DB:
                     move = ("tone", self.tone_db - TONE_STEP_DB)
             elif contrast < LEVEL_LOW_DB:
