@@ -6645,11 +6645,26 @@ class UbitxCecDesktop(sCTk):
             sdr_gain = staticmethod(lambda: app.sdr.calibration_gain())
             sdr_gain_range = staticmethod(lambda: app.sdr.calibration_gain_range())
             set_sdr_gain = staticmethod(lambda value: app.sdr.set_calibration_gain(value))
-            progress = staticmethod(lambda text: dialog["status"](text))
+            progress = staticmethod(lambda text: dialog["status"](app._cal_words(text)))
             finish = staticmethod(lambda result: app._calibration_done(dialog, result))
             debug = staticmethod(lambda text: console.debug("rig", f"[cal] {text}"))   # FIX (2026-12-26)
             mode = staticmethod(lambda: app.model.mode_of(app.model.rx_vfo))          # FIX (2026-12-26)
         return IO
+
+    def _cal_words(self, text):
+        """
+        FIX (2026-12-29): "AND RESTARTING THE RADIO" ONLY WHERE IT DOES. With the
+        live calibration (KD8CEC 1.21 0009 / 2.0 0010) nothing restarts; before
+        the radio has answered the first live command, it may or may not.
+        """
+        live = getattr(self, "_cal_live", None)
+        if live is False:
+            return text
+        for words in (", and restarting the radio", " and restarting the radio"):
+            if words in text:
+                return text.replace(words, "" if live else
+                                    " (and restarting the radio, if its firmware needs it)")
+        return text
 
     def _calibration_tone(self, hz):
         """FIX (2026-12-26): the test tone, if a player is open."""
@@ -6931,8 +6946,8 @@ class UbitxCecDesktop(sCTk):
             other = defaults[1]
             console.debug("rig", f"[cal] no carrier with the SSB BFO at {defaults[0]} (a "
                                  f"V5/V6's): trying {other} (a V3/V4's)")
-            dialog["status"](f"No carrier with the SSB BFO at {defaults[0]}, a uBITX V5/V6's: "
-                             f"trying {other}, a V3/V4's, and restarting the radio…")
+            dialog["status"](self._cal_words(f"No carrier with the SSB BFO at {defaults[0]}, a uBITX V5/V6's: "
+                             f"trying {other}, a V3/V4's, and restarting the radio…"))
             again = calibration.MasterCalibration(self._calibration_io(dialog), result["old_cal"])
             again.kind, again.bfo_set, again.other_board = "master", other, True
             self._calibration = again
@@ -7000,8 +7015,8 @@ class UbitxCecDesktop(sCTk):
             default = calibration.BFO_FIRMWARE_DEFAULTS[board or 0]
             console.debug("rig", f"[cal] the stored SSB BFO {bfo} isn't one the firmware "
                                  f"accepts: set to {default} first")
-            dialog["status"](f"The radio's SSB BFO isn't set ({bfo}): setting it to {default} "
-                             f"first, and restarting the radio…")
+            dialog["status"](self._cal_words(f"The radio's SSB BFO isn't set ({bfo}): setting it to {default} "
+                             f"first, and restarting the radio…"))
             cal.bfo_set = default
 
             def written(ok):
@@ -7313,7 +7328,7 @@ class UbitxCecDesktop(sCTk):
                 if current == value:
                     say(f"The CW BFO is already {value}.")
                     return
-                say(f"Writing CW BFO {value} (it was {current}) and restarting the radio…")
+                say(self._cal_words(f"Writing CW BFO {value} (it was {current}) and restarting the radio…"))
                 self._write_calibration(value, back, "cw_bfo")
             self._calibration_read(got, "cw_bfo")
 
@@ -7335,7 +7350,7 @@ class UbitxCecDesktop(sCTk):
                 return
             what = self.CAL_KINDS[r.get("kind", "master")]
             undo.pack_forget()
-            say(f"Putting {what['name']} {r['old_cal']} back and restarting the radio…")
+            say(self._cal_words(f"Putting {what['name']} {r['old_cal']} back and restarting the radio…"))
 
             def back(ok):
                 say(f"{what['name'][0].upper() + what['name'][1:]} {r['old_cal']} is back." if ok else

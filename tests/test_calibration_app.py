@@ -127,7 +127,8 @@ C = consts(APP, ["CAL_READ_WAIT_MS", "CAL_WRITE_WAIT_MS", "CAL_RESTART_WAIT_MS",
                  "CAL_POLL_MS", "CAL_MODE_SETTLE_MS", "CAL_LIVE_WAIT_MS"])
 APP_NAMES = ("_calibration_problem", "_write_calibration", "_calibration_read",
              "_calibration_text", "_bfo_text", "_calibration_bfo_first", "_calibration_other_board",
-             "_write_calibration_stored", "_write_calibration_live", "_calibration_store_live")
+             "_write_calibration_stored", "_write_calibration_live", "_calibration_store_live",
+             "_cal_words")
 
 def app(**model):
     import calibration as calibration_module
@@ -616,5 +617,20 @@ def _():
     assert l.store_calibration_live() == 26 and sent[-1] == bytes([26, 0, 0, 0, 0])
     src = open("ubitx_link.py").read()
     assert 'case "vw":' in src and "def vw_UX_ACK_Calibration" in src
+
+@case("app: 'and restarting the radio' only where it does (live firmware doesn't)")
+def _():
+    w = app()
+    msg = "Writing CW BFO 11055917 (it was 11057277) and restarting the radio…"
+    w._cal_live = True
+    assert w._cal_words(msg) == "Writing CW BFO 11055917 (it was 11057277)…", w._cal_words(msg)
+    assert w._cal_words("Writing the average, calibration 5, and restarting the radio…") == \
+        "Writing the average, calibration 5…"
+    w._cal_live = False
+    assert w._cal_words(msg) == msg
+    w._cal_live = None
+    assert "if its firmware needs it" in w._cal_words(msg)
+    src = open(APP).read()
+    assert src.count("self._cal_words(") >= 4 and "app._cal_words(text)" in src
 
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")
