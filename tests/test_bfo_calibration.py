@@ -392,6 +392,48 @@ def _():
     r = s.run(C.BFOCalibration(s, s.bfo))
     assert r["ok"] and s.gain == 10.0 and s.tone_lvl < -26.0, (r, s.gain, s.tone_lvl)
 
+class OverloadSim(Sim):
+    """FIX (2026-12-30): an SDR that overloads at gain over_at or more: the tones'
+    wrong sideband then reads only 17 dB under the right one (the station: 46
+    against 29 with the Airspy HF+ at gain 38), where the filter keeps it far under."""
+    def __init__(self, over_at=30.0, **kw):
+        super().__init__(**kw); self.over_at = over_at; self.gains_set = []
+    def set_sdr_gain(self, v):
+        super().set_sdr_gain(v); self.gains_set.append(self.gain)
+    def tone_outs(self):
+        outs = super().tone_outs()
+        if outs and self.gain is not None and self.gain >= self.over_at:
+            (a, right), (b, wrong) = outs
+            hump = right - 0.008 * abs(a - 1900)  # ... and its passband read with a hump (the station's)
+            outs = [(a, hump), (b, max(wrong, right - 17.0))]
+        return outs
+
+@case("the SDR overloaded (the station, 2026-12-30: 46 dB above the dial, 29 below at gain 38): the gain down, then centred")
+def _():
+    assert C, "no BFOCalibration"
+    s = OverloadSim(center0=1700, gain=38.0, tone_db=-50.0)   # 40 dB over the noise: in the window
+    r = s.run(C.BFOCalibration(s, s.bfo))
+    assert r["ok"] and abs(s.audio_middle() - 1500) <= C.BFO_GOOD_HZ, (r, s.audio_middle())
+    assert s.gain < 30.0 and s.gains_set and min(s.gains_set) >= 25.0, s.gains_set
+    assert all(g < 38.0 for g in s.gains_set), s.gains_set
+    assert any("overloaded at gain 38" in t for t in s.debug_log), s.debug_log[:3]
+
+@case("the SDR overloaded even at a quarter of its gain: stopped, said, nothing written")
+def _():
+    assert C, "no BFOCalibration"
+    s = OverloadSim(center0=1700, gain=25.0, over_at=0.0)
+    start = s.bfo
+    r = s.run(C.BFOCalibration(s, s.bfo))
+    assert not r["ok"] and "overloaded" in r["problem"] and "pickup" in r["problem"], r
+    assert s.bfo == start and not s.writes and s.keyed is False and s.tone_hz is None, (s.writes, s.keyed)
+
+@case("an SDR that doesn't overload: no overload said, the gain left alone by the quick check")
+def _():
+    assert C, "no BFOCalibration"
+    s = OverloadSim(center0=1700, gain=38.0, over_at=1000.0, tone_db=-50.0)
+    r = s.run(C.BFOCalibration(s, s.bfo))
+    assert r["ok"] and not any("overloaded" in t for t in s.debug_log), r
+
 @case("an RF-sensing T/R switch not switching once the tone is quieter: stopped, said")
 def _():
     assert C, "no BFOCalibration"

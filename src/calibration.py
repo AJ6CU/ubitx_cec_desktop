@@ -322,6 +322,7 @@ class MasterCalibration:
         self.old_cal = self.cal = int(cal)
         self._levels_set = False        # FIX (2026-12-27): see LEVEL_LOW_DB
         self._gain_tried = False
+        self._gain_ceiling = None       # FIX (2026-12-30): see QUICK_SUPPRESS_DB
         self.tone_db = None
         self.level_floor = None
         self._round_peak = None         # FIX (2026-12-28): see LEVEL_JUMP_DB
@@ -513,8 +514,11 @@ class MasterCalibration:
                     move = ("tone", self.tone_db - TONE_STEP_DB)
             elif contrast < LEVEL_LOW_DB:
                 # too weak: the gain up first (no more power), then the tone
-                if gain and gain[0] < gain[2]:
-                    move = ("gain", min(gain[2], gain[0] + step))
+                up = min(gain[2], gain[0] + step) if gain else None
+                if up is not None and self._gain_ceiling is not None and up >= self._gain_ceiling:
+                    up = None               # FIX (2026-12-30): not back up to where it overloaded
+                if gain and gain[0] < gain[2] and up is not None:
+                    move = ("gain", up)
                 elif can_tone and self.tone_db + TONE_STEP_DB <= TONE_LEVEL_MAX_DB:
                     move = ("tone", self.tone_db + TONE_STEP_DB)
         if move is not None and move[0] == "gain":
@@ -868,6 +872,21 @@ QUICK_SIDE_DB = 6           # one side must beat the other by this much
 # with no tone playing and no tone heard over it: stopped and said, not searched
 # round (every BFO would fail the same way).
 QUICK_STEADY_DB = 15
+# FIX (2026-12-30): THE SDR OVERLOADED. A crystal filter keeps the wrong sideband
+# far weaker than the right one; at the station, with the Airspy HF+ one gain step
+# up (38), the tones came out 46 dB over the noise above the dial and 29 below it
+# (4 of 4 each side), against 18 and -2 at gain 25. The passband then read with a
+# hump that wasn't there, and a BFO 200 Hz off was written. Tones heard on both
+# sides with the wrong one less than this far under the right one: the SDR's gain
+# turned down a step (not under GAIN_MIN_SHARE, never back up to where it
+# overloaded) and the check made again; at the lowest, stopped and said.
+QUICK_SUPPRESS_DB = 25
+QUICK_OVERLOAD_TONES = 2    # the wrong side must have this many tones heard
+OVERLOADED = ("the tones came out on both sides of the dial ({right:.0f} dB over the noise "
+              "above it, {wrong:.0f} below it). The radio's crystal filter keeps the wrong "
+              "sideband much weaker than that, so the SDR is probably overloaded: move its "
+              "pickup further from the dummy load (or lower its gain), then run this again. "
+              "Nothing was written")
 BFO_SEARCH_STEP_HZ = 1500
 BFO_SEARCH_MARGIN_HZ = 500  # candidates kept this far inside the firmware's limits
 BFO_MAX_ROUNDS = 5
@@ -1101,6 +1120,9 @@ class BFOCalibration(MasterCalibration):
                     f"{'-' if usb is None else f'{usb:.0f}'} dB over the noise ({usb_n} of "
                     f"{len(QUICK_TONES)}), below it {'-' if lsb is None else f'{lsb:.0f}'} dB "
                     f"({lsb_n})")
+        if (usb_n and lsb_n >= QUICK_OVERLOAD_TONES and usb >= lsb + QUICK_SIDE_DB
+                and usb < lsb + QUICK_SUPPRESS_DB):
+            return "overload", usb_n, (usb, lsb)
         if usb_n and (lsb is None or usb >= lsb + QUICK_SIDE_DB):
             return "usb", usb_n, usb
         if lsb_n and (usb is None or lsb >= usb + QUICK_SIDE_DB):
@@ -1117,10 +1139,31 @@ class BFOCalibration(MasterCalibration):
                    f"it. Move to a clear frequency (or check that nothing else is playing "
                    f"into the radio), then run this again. Nothing was written")
 
+    def _overload_step(self, verdict, again):
+        """FIX (2026-12-30): see QUICK_SUPPRESS_DB. The gain down a step and again(),
+        or stopped where it can go no lower."""
+        right, wrong = verdict[2]
+        gain = self._gain_state()
+        if gain:
+            low = gain[1] + (gain[2] - gain[1]) * GAIN_MIN_SHARE
+            if gain[0] > low:
+                down = max(low, gain[0] - (gain[2] - gain[1]) / GAIN_STEPS)
+                self._gain_ceiling = gain[0]
+                self._debug(f"the SDR overloaded at gain {gain[0]:.0f} (the wrong sideband "
+                            f"{wrong:.0f} dB over the noise, the right one {right:.0f}): "
+                            f"the gain down to {down:.0f}, and again")
+                self.io.set_sdr_gain(down)
+                self._wait(DWELL_MS, again)
+                return
+        self._stop(OVERLOADED.format(right=right, wrong=wrong))
+
     def _after_quick_first(self, verdict, boosted):
         kind = verdict[0]
         if kind == "steady":
             self._steady(verdict)
+            return
+        if kind == "overload":
+            self._overload_step(verdict, lambda: self._quick_first(boosted))
             return
         if kind == "usb":
             self._quick_heard = True
@@ -1177,6 +1220,9 @@ class BFOCalibration(MasterCalibration):
         kind, heard, _ = verdict
         if kind == "steady":
             self._steady(verdict)
+            return
+        if kind == "overload":
+            self._overload_step(verdict, lambda: self._quick(self._after_search_quick))
             return
         if kind == "usb" and heard >= 2:
             self._quick_heard = True
