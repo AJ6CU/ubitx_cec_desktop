@@ -693,7 +693,7 @@ class MasterCalibration:
             new = int(round(sum(self.ideals) / len(self.ideals)))
             hz = [(c - new) / float(XTAL_VCO_HZ) * self.dial for c in self.ideals]
             spread = (max(hz) - min(hz)) / 2.0
-            self.last.update(averaged=len(self.ideals), spread_hz=spread)
+            self.last.update(averaged=len(self.ideals), spread_hz=spread, average_cal=new)
             self._debug(f"round {self.rounds}: {len(self.ideals)} rounds say {self.ideals}; "
                         f"their average {new}, spread +-{spread:.1f} Hz")
             # settled: the rounds agree, and the average is what's in the radio

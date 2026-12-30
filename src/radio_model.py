@@ -220,6 +220,7 @@ class RadioModel:
         self.settings_failed = []
         # Calibration and BFOs written and acknowledged, in use after a restart.
         self.settings_pending = {}
+        self.cal_live_ack = None        # FIX (2026-12-29): see uBITX_Link.set_calibration_live
         # Added to the tone to give the full offset. Reported by the rig from
         # its EEPROM (vh_); zero unless the operator has trimmed it.
         self.cw_tweak = 0

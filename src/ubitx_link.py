@@ -142,7 +142,7 @@ READER_REPEAT_WINDOW = 5.0
 # twenty memory slots asks for each, and each comes back as "sh"; writing
 # them is acknowledged with "vn". Those are answers, not the rig talking on
 # its own, so they are not counted.
-READER_REPEAT_EXEMPT = frozenset({"sh", "vn"})
+READER_REPEAT_EXEMPT = frozenset({"sh", "vn", "vw"})     # FIX (2026-12-29): "vw", live calibration
 
 # A run of zero bytes this long is not data: it is the line from the rig held
 # at 0 V, which a serial port reads as zero after zero. Rig switched off with
@@ -246,6 +246,11 @@ class uBITX_Link:
             "TS_CMD_KEYTYPE": 19,  # Set KeyType
             "TS_CMD_SWTRIG": 21,  # SW Action Trigger for WSPR and more
             "TS_CMD_PTT": 22,  # FIX (2026-12-18): KD8CEC 1.21's PTT for digital modes -- see set_digital_ptt
+            # FIX (2026-12-29): live calibration (KD8CEC 1.21 0009 / 2.0 0010) -- see set_calibration_live
+            "TS_CMD_SETCAL": 23,
+            "TS_CMD_SETSSBBFO": 24,
+            "TS_CMD_SETCWBFO": 25,
+            "TS_CMD_STORECAL": 26,
             "TS_CMD_READMEM": 31,  # Read EEProm
             "TS_CMD_WRITEMEM": 32,  # Write EEProm
             "TS_CMD_LOOPBACK0": 74,  # Loopback1 (Response to Loopback Channgel)
@@ -684,6 +689,8 @@ class uBITX_Link:
                     self.sh_UX_Get_Memory(buffer)
                 case "vn":
                     self.vn_UX_ACK_Memory_Write(buffer)
+                case "vw":
+                    self.vw_UX_ACK_Calibration(buffer)
                 case "cl":
                     self.cl_UX_Lock_Screen(buffer)
                 case "cj":
@@ -1249,6 +1256,16 @@ class uBITX_Link:
             #     print("buffer =", buffer)
             #     message = messagebox.showerror("Application Error", "Unknown Memory Request\nRestart application")
             #     sys.exit("A fatal internal error occurred")
+
+        def vw_UX_ACK_Calibration(self, buffer):
+            """FIX (2026-12-29): a live calibration command acknowledged: its
+            number (23..26), or 0 for a value the firmware refused."""
+            value = self._extract_value(buffer, 10, len(buffer) - 3)
+            console.debug("rig", "vw_UX_ACK_Calibration: ", value)
+            try:
+                self._radio_link._model.cal_live_ack = int(str(value).strip())
+            except ValueError:
+                pass
 
         def vn_UX_ACK_Memory_Write(self, buffer):
 
@@ -3321,6 +3338,28 @@ class uBITX_Link:
         """
         command = [self.toRadioCommandDict["TS_CMD_PTT"], 1 if on else 0, 0, 0, 0]
         self.sendCommandToMCU(bytes(command))
+
+    # FIX (2026-12-29): LIVE CALIBRATION, from KD8CEC 1.21 0009 / 2.0 0010: the
+    # master calibration or a BFO set at once, without a restart; acknowledged with
+    # "vw" (model.cal_live_ack: the command's number, or 0 if refused). Older
+    # firmware ignores the commands, and no acknowledgement comes.
+    LIVE_COMMANDS = {"master_cal": "TS_CMD_SETCAL", "ssb_bfo": "TS_CMD_SETSSBBFO",
+                     "cw_bfo": "TS_CMD_SETCWBFO"}
+
+    def set_calibration_live(self, setting, value):
+        """Sends the live command; returns the number its acknowledgement will carry."""
+        code = self.toRadioCommandDict[self.LIVE_COMMANDS[setting]]
+        self._model.cal_live_ack = None
+        raw = int(value) & 0xFFFFFFFF
+        self.sendCommandToMCU(bytes([code] + [(raw >> (8 * k)) & 0xFF for k in range(4)]))
+        return code
+
+    def store_calibration_live(self):
+        """The radio's master calibration and BFOs, as set, into its EEPROM."""
+        code = self.toRadioCommandDict["TS_CMD_STORECAL"]
+        self._model.cal_live_ack = None
+        self.sendCommandToMCU(bytes([code, 0, 0, 0, 0]))
+        return code
 
     def Toggle_Lock(self):
         command = [self.toRadioCommandDict["TS_CMD_LOCK"], 0, 0, 0, 0]

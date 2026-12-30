@@ -124,9 +124,10 @@ def _():
 # --- the window's glue ----------------------------------------------------------
 APP = "ubitx_cec_desktop.py"
 C = consts(APP, ["CAL_READ_WAIT_MS", "CAL_WRITE_WAIT_MS", "CAL_RESTART_WAIT_MS",
-                 "CAL_POLL_MS", "CAL_MODE_SETTLE_MS"])
+                 "CAL_POLL_MS", "CAL_MODE_SETTLE_MS", "CAL_LIVE_WAIT_MS"])
 APP_NAMES = ("_calibration_problem", "_write_calibration", "_calibration_read",
-             "_calibration_text", "_bfo_text", "_calibration_bfo_first", "_calibration_other_board")
+             "_calibration_text", "_bfo_text", "_calibration_bfo_first", "_calibration_other_board",
+             "_write_calibration_stored", "_write_calibration_live", "_calibration_store_live")
 
 def app(**model):
     import calibration as calibration_module
@@ -536,5 +537,84 @@ def _():
 def _():
     assert "Let the radio itself warm up for 30 minutes" in open(APP).read()
     assert "Let the radio warm up first" in open("help/index.html").read()
+
+def live_app(answers=True, **model):
+    """FIX (2026-12-29): a connection with the live calibration commands; the
+    firmware's "vw" answers (or none, for older firmware)."""
+    w = app(**model)
+    w.model.cal_live_ack = None
+    w.sent = []
+    codes = {"master_cal": 23, "ssb_bfo": 24, "cw_bfo": 25}
+    def set_live(setting, value):
+        code = codes[setting]; w.sent.append((setting, value))
+        if answers:
+            w.timers.append(lambda: setattr(w.model, "cal_live_ack", code))
+        return code
+    def store():
+        w.sent.append(("store",))
+        if answers:
+            w.timers.append(lambda: setattr(w.model, "cal_live_ack", 26))
+        return 26
+    w.connection.LIVE_COMMANDS = codes
+    w.connection.set_calibration_live = set_live
+    w.connection.store_calibration_live = store
+    return w
+
+@case("app: live calibration -- set at once, no restart, no EEPROM write; stored at once outside a calibration")
+def _():
+    w = live_app(); w._calibration = None; done = []
+    w._write_calibration(5678, done.append)
+    run(w)
+    assert done == [True] and w.restarts == 0 and w.stored == [], (done, w.restarts, w.stored)
+    assert w.sent == [("master_cal", 5678), ("store",)], w.sent
+    assert w.model.eeprom_settings["master_cal"] == 5678 and w._cal_live is True
+
+@case("app: live calibration during a run -- each value set live, stored once at the end")
+def _():
+    w = live_app(); w._calibration = SimpleNamespace(kind="master"); done = []
+    w._write_calibration(5678, done.append); run(w)
+    w._write_calibration(5690, done.append); run(w)
+    assert done == [True, True] and w.sent == [("master_cal", 5678), ("master_cal", 5690)], w.sent
+    assert "master_cal" not in w.model.eeprom_settings and w.restarts == 0
+    stored = []
+    w._calibration_store_live(stored.append); run(w)
+    assert stored == [True] and w.sent[-1] == ("store",) and w.model.eeprom_settings["master_cal"] == 5690
+
+@case("app: older firmware (no answer to the live command) -- written and restarted, and not asked again")
+def _():
+    w = live_app(answers=False); w._calibration = None; done = []
+    w._write_calibration(5678, done.append); run(w)
+    assert done == [True] and w.restarts == 1 and w.stored == [("master_cal", 5678)], (done, w.restarts, w.stored)
+    assert w._cal_live is False
+    w._write_calibration(5690, done.append); run(w)
+    assert w.sent == [("master_cal", 5678)], w.sent          # not tried live a second time
+
+@case("app: the window says when the value kept isn't the average itself (Mark, 2026-12-29)")
+def _():
+    t = app()._calibration_text
+    text = t({"ok": True, "old_cal": 8750, "new_cal": 40083, "errors": [497.0, 4.5, -1.6],
+              "dial_hz": 14005600, "averaged": 2, "spread_hz": 0.8, "average_cal": 40034})
+    assert "within 0.8 Hz of their average" in text and "average is saved" not in text, text
+    text = t({"ok": True, "old_cal": -53427, "new_cal": -54694, "errors": [-20.0, 0.5],
+              "dial_hz": 14005600, "averaged": 2, "spread_hz": 0.7, "average_cal": -54694})
+    assert "their average is saved" in text, text
+
+@case("link: the live commands' bytes (LSB first, the calibration signed) and the vw answer")
+def _():
+    ns = {"console": quiet}
+    fns = lift("ubitx_link.py", "uBITX_Link", ("set_calibration_live", "store_calibration_live"), ns)
+    sent = []
+    L = type("L", (), dict(fns, LIVE_COMMANDS={"master_cal": "TS_CMD_SETCAL", "ssb_bfo": "TS_CMD_SETSSBBFO",
+                                               "cw_bfo": "TS_CMD_SETCWBFO"}))
+    l = L(); l._model = SimpleNamespace(cal_live_ack=5)
+    l.toRadioCommandDict = {"TS_CMD_SETCAL": 23, "TS_CMD_SETSSBBFO": 24, "TS_CMD_SETCWBFO": 25, "TS_CMD_STORECAL": 26}
+    l.sendCommandToMCU = sent.append
+    assert l.set_calibration_live("master_cal", -54694) == 23 and l._model.cal_live_ack is None
+    assert sent[-1] == bytes([23]) + (-54694 & 0xFFFFFFFF).to_bytes(4, "little"), sent[-1]
+    assert l.set_calibration_live("ssb_bfo", 11055917) == 24
+    assert sent[-1] == bytes([24]) + (11055917).to_bytes(4, "little")
+    assert l.store_calibration_live() == 26 and sent[-1] == bytes([26, 0, 0, 0, 0])
+    src = open("ubitx_link.py").read()
+    assert 'case "vw":' in src and "def vw_UX_ACK_Calibration" in src
 
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")

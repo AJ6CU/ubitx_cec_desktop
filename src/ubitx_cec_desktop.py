@@ -166,6 +166,7 @@ CAL_READ_WAIT_MS = 4000
 CAL_WRITE_WAIT_MS = 4000
 CAL_RESTART_WAIT_MS = 20000
 CAL_POLL_MS = 200
+CAL_LIVE_WAIT_MS = 1500     # FIX (2026-12-29): a live calibration command's acknowledgement
 CAL_MODE_SETTLE_MS = 600
 
 # One row of a Setup group, and the controls in it. Fixed so the rows keep
@@ -6668,7 +6669,76 @@ class UbitxCecDesktop(sCTk):
         the radio's EEPROM, then a restart (the firmware reads both as it
         boots) with the VFOs kept; then(True) once the radio is back,
         then(False) if the write wasn't acknowledged.
+
+        FIX (2026-12-29): LIVE WHERE THE FIRMWARE CAN (KD8CEC 1.21 0009 / 2.0
+        0010): the value set at once, with no restart. During a calibration it
+        goes into EEPROM once, at the end (_calibration_store_live); otherwise
+        straight after. Firmware that doesn't acknowledge it is written and
+        restarted as before, and not asked again this session.
         """
+        if getattr(self, "_cal_live", None) is not False and \
+                setting in getattr(self.connection, "LIVE_COMMANDS", {}):
+            self._write_calibration_live(value, then, setting)
+            return
+        self._write_calibration_stored(value, then, setting)
+
+    def _write_calibration_live(self, value, then, setting):
+        try:
+            code = self.connection.set_calibration_live(setting, int(value))
+        except (ValueError, AttributeError, KeyError) as err:
+            console.warn(f"[cal] {err}")
+            self._write_calibration_stored(value, then, setting)
+            return
+
+        def answered(waited):
+            ack = getattr(self.model, "cal_live_ack", None)
+            if ack == code:
+                self._cal_live = True
+                console.debug("rig", f"[cal] {setting} {value} set live")
+                live = self.__dict__.setdefault("_cal_live_values", {})
+                live[setting] = int(value)
+                if getattr(self, "_calibration", None) is None:
+                    self._calibration_store_live(lambda ok: then(ok))
+                else:
+                    then(True)
+            elif ack == 0:
+                console.warn(f"[cal] the radio refused {setting} {value}")
+                then(False)
+            elif waited >= CAL_LIVE_WAIT_MS:
+                self._cal_live = False
+                console.debug("rig", "[cal] no answer to the live calibration command: "
+                                     "this firmware hasn't got it; written and restarted instead")
+                self._write_calibration_stored(value, then, setting)
+            else:
+                self.after(CAL_POLL_MS, lambda: answered(waited + CAL_POLL_MS))
+        self.after(CAL_POLL_MS, lambda: answered(CAL_POLL_MS))
+
+    def _calibration_store_live(self, then):
+        """FIX (2026-12-29): the values set live, into the radio's EEPROM;
+        then(True) once acknowledged, then(False) if not. Nothing set live:
+        then(True) at once."""
+        live = getattr(self, "_cal_live_values", None) or {}
+        if not live:
+            then(True)
+            return
+        code = self.connection.store_calibration_live()
+
+        def answered(waited):
+            if getattr(self.model, "cal_live_ack", None) == code:
+                for setting, value in live.items():
+                    self.model.eeprom_settings[setting] = value
+                console.debug("rig", f"[cal] stored in the radio: {live}")
+                live.clear()
+                then(True)
+            elif waited >= CAL_LIVE_WAIT_MS:
+                console.warn("[cal] the radio didn't acknowledge storing the calibration")
+                live.clear()
+                then(False)
+            else:
+                self.after(CAL_POLL_MS, lambda: answered(waited + CAL_POLL_MS))
+        self.after(CAL_POLL_MS, lambda: answered(CAL_POLL_MS))
+
+    def _write_calibration_stored(self, value, then, setting="master_cal"):
         try:
             self.connection.set_stored(setting, int(value))
         except (ValueError, AttributeError) as err:
@@ -6957,6 +7027,17 @@ class UbitxCecDesktop(sCTk):
     def _calibration_done(self, dialog, result):
         if self._calibration_other_board(dialog, result):
             return
+        if getattr(self, "_cal_live_values", None):
+            # FIX (2026-12-29): set live through the rounds; into EEPROM once, now
+            def stored(ok):
+                if not ok:
+                    result["problem"] = ((result.get("problem") or "") +
+                                         ". The radio didn't confirm storing the new value: "
+                                         "it holds it until it is switched off").lstrip(". ")
+                    result["ok"] = False
+                self._calibration_done(dialog, result)
+            self._calibration_store_live(stored)
+            return
         kind = getattr(self._calibration, "kind", "master") if self._calibration else "master"
         self._calibration = None
         self._close_tone_player()           # FIX (2026-12-26)
@@ -6995,9 +7076,18 @@ class UbitxCecDesktop(sCTk):
             if new == old:
                 lines.append("That's within the measurement's accuracy: nothing was changed.")
             elif result.get("averaged"):
-                # FIX (2026-12-29): see calibration.AVERAGE_HZ
+                # FIX (2026-12-29): see calibration.AVERAGE_HZ. Said as it is: the
+                # average itself is written only when the radio isn't already close
+                # to it (Mark: "their average is saved" with 40083 kept, 40034 the
+                # average, 0.8 Hz apart).
+                average = result.get("average_cal", new)
+                if average == new or not dial:
+                    saved = "their average is saved"
+                else:
+                    off = abs(new - average) / float(calibration.XTAL_VCO_HZ) * dial
+                    saved = f"the value kept is within {off:.1f} Hz of their average"
                 lines.append(f"The last {result['averaged']} rounds agree to "
-                             f"±{result.get('spread_hz', 0):.1f} Hz; their average is saved. "
+                             f"±{result.get('spread_hz', 0):.1f} Hz; {saved}. "
                              f"Master calibration {old} → {new}, saved in the radio.")
             else:
                 lines.append(f"Now {errors[-1]:+.0f} Hz. Master calibration {old} → {new}, "
