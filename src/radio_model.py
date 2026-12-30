@@ -485,25 +485,29 @@ class RadioModel:
         """
         How far the transmit frequency sits from the VFO in a CW mode, signed.
 
-        THE SIGN DEPENDS ON THE SIDEBAND. CWL transmits above the dial and
-        CWU below it:
+        THE SIGN DEPENDS ON THE SIDEBAND. CWU transmits above the dial and
+        CWL below it:
 
-            CWL   tx = vfo + (tone + tweak)
-            CWU   tx = vfo - (tone + tweak)
+            CWU   tx = vfo + (tone + tweak)
+            CWL   tx = vfo - (tone + tweak)
 
-        This is what the previous interface did against the real rig -- its
-        theVFO.set_CW_OffsetforTX -- and it is the ONE place the rule lives.
-        The first version here subtracted the tone for both sidebands, so
-        every CWL transmit frequency on screen was out by twice the tone: a
-        500 Hz tone showed a transmit frequency 1 kHz from where the rig
-        actually transmitted.
+        FIX (2026-12-30): MEASURED ON THE AIR, AND THE OTHER WAY ROUND FROM
+        BEFORE. The firmware keys CW straight on the first oscillator at
+        frequency + sideTone in CWU and frequency - sideTone in CWL
+        (setFrequency in KD8CEC), and at the station a CWU key-down on a
+        dial of 14.005.000 with an 800 Hz tone put the carrier at
+        14.005.800 on the SDR. The rule had been taken from the previous
+        interface's theVFO.set_CW_OffsetforTX, which had the signs swapped,
+        so every CW transmit frequency here (the TX display, the band-edge
+        check, the station heard, the split offsets) was out by twice the
+        tone. This stays the ONE place the rule lives.
 
         Zero outside CW.
         """
         magnitude = int(self.cw_tone) + int(self.cw_tweak)
-        if mode == "CWL":
-            return magnitude
         if mode == "CWU":
+            return magnitude
+        if mode == "CWL":
             return -magnitude
         return 0
 
@@ -601,7 +605,7 @@ class RadioModel:
     def tx_out_of_band(self):
         """
         FIX (2026-12-16): True when any of the transmitted signal falls
-        outside every amateur band -- a CWU carrier 700 Hz below 14.000.000,
+        outside every amateur band -- a CWL carrier 700 Hz below 14.000.000,
         LSB at 7.000.000, USB within 3 kHz of a band's top, or a split's VFO
         B left somewhere else (RC3 item 4).
         """
@@ -858,10 +862,10 @@ class RadioModel:
     def cw_offset_note(self, mode):
         """
         The CW offset in words, with its real sign -- "+500 Hz cw tone" in
-        CWL, "\u2212500 Hz cw tone" in CWU.
+        CWU, "\u2212500 Hz cw tone" in CWL.
 
         Every note that names the offset uses this. They used to write the
-        minus sign themselves, which was only right for CWU.
+        minus sign themselves.
         """
         offset = self.cw_tx_offset(mode)
         if offset == 0:

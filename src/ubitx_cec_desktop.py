@@ -6074,8 +6074,8 @@ class UbitxCecDesktop(sCTk):
             step = getattr(self.connection, "copy_active_then", None)
             message = f"vfo {other} was out of band -- set to vfo {m.active} for split"
         elif mismatch:
-            # FIX (2026-12-16): SAME MODE ON BOTH (Mark). A in CWL and B in
-            # CWU put split's carrier 700 Hz below B's dial instead of above,
+            # FIX (2026-12-16): SAME MODE ON BOTH (Mark). A in CWU and B in
+            # CWL put split's carrier 700 Hz below B's dial instead of above,
             # and SSB against CW is rarely meant either. B takes A's mode; its
             # frequency stays.
             step = getattr(self.connection, "copy_mode_then", None)

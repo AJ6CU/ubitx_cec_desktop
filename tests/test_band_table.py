@@ -139,13 +139,13 @@ def _():
 @case("TX LOCKED: the radio's own test -- the dial, from <= kHz < to")
 def _():
     m = radio_model.RadioModel()
-    m.set_frequency("a", 14_350_000); m.set_mode("a", "CWU")
+    m.set_frequency("a", 14_350_000); m.set_mode("a", "CWL")
     assert not m.tx_locked_out()                              # table not read yet
     head, data = bt.encode(bt.REGIONS[2][1], tx_lock=True)
     m.eeprom_settings.update(band_head=head, band_ranges_1=data[:20], band_ranges_2=data[20:])
     m.band_table_read()
     assert m.tx_locked_out()                                  # 14.350.000: the top edge is out
-    assert not m.tx_out_of_band()                             # though the CWU carrier (14.349.300) is in
+    assert not m.tx_out_of_band()                             # though the CWL carrier (14.349.300) is in
     m.set_frequency("a", 14_349_990); assert not m.tx_locked_out()
     m.set_frequency("a", 14_000_000); assert not m.tx_locked_out()
     m.set_frequency("a", 13_999_990); assert m.tx_locked_out()

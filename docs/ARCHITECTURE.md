@@ -72,10 +72,12 @@ applied at display time. Storing them is how two values get out of step.
 Each derived value needs its INVERSE if anything writes it back.
 `role_frequency()` applies the CW offset for display and `role_to_vfo_hz()`
 takes it off again for writing; they are a pair and must change together.
-The offset's SIGN depends on the sideband -- CWL transmits above the dial,
-CWU below -- and lives in one place, `cw_tx_offset()`. The first version
-subtracted it for both, which put every CWL transmit readout out by twice
-the tone. Without the second, a dial reading the displayed number and
+The offset's SIGN depends on the sideband -- CWU transmits above the dial,
+CWL below -- and lives in one place, `cw_tx_offset()`. The first version
+subtracted it for both; the second had the signs swapped (taken from the
+previous interface), found on the air on 2026-12-30: CWU on a dial of
+14.005.000 with an 800 Hz tone keys the carrier at 14.005.800. Each put CW
+transmit readouts out by twice the tone. Without the second, a dial reading the displayed number and
 writing the result silently loses the offset every turn.
 
 **A method that cannot fail hides its misuse.** `frequency()` used to return

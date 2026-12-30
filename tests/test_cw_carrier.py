@@ -30,17 +30,28 @@ def model(hz=14_026_000, mode="CWU", b_hz=None, b_mode=None, split=False, tone=7
     return m
 
 # --- the model -----------------------------------------------------------------
-@case("CW: RX shows the dial (14.026.000), TX the carrier (14.025.300)")
+@case("CW: RX shows the dial (14.026.000), TX the carrier (14.026.700 in CWU)")
 def _():
     m = model()
     assert m.role_frequency("rx") == 14_026_000, m.role_frequency("rx")
-    assert m.role_frequency("tx") == 14_025_300, m.role_frequency("tx")
+    assert m.role_frequency("tx") == 14_026_700, m.role_frequency("tx")
     assert not hasattr(m, "shown_frequency"), "0042's carrier display is back"
 
-@case("out of band: CWU on 14.000.000 transmits 13.999.300")
+@case("the sign, measured on the air (2026-12-30): CWU dial 14.005.000, tone 800, carrier 14.005.800; CWL below")
 def _():
-    assert model(14_000_000, "CWU").tx_out_of_band() is True
-    assert model(14_000_700, "CWU").tx_out_of_band() is False
+    # At the station: a CWU key-down on a dial of 14.005.000 with an 800 Hz
+    # sidetone put the carrier at 14.005.800 on the SDR, as KD8CEC's
+    # setFrequency keys it (frequency + sideTone in CWU, - in CWL).
+    m = model(14_005_000, "CWU", tone=800)
+    assert m.role_frequency("tx") == 14_005_800, m.role_frequency("tx")
+    m = model(14_005_000, "CWL", tone=800)
+    assert m.role_frequency("tx") == 14_004_200, m.role_frequency("tx")
+    assert m.cw_offset_note("CWU").startswith("+800") and m.cw_offset_note("CWL").startswith("\u2212800")
+
+@case("out of band: CWL on 14.000.000 transmits 13.999.300")
+def _():
+    assert model(14_000_000, "CWL").tx_out_of_band() is True
+    assert model(14_000_700, "CWL").tx_out_of_band() is False
 
 @case("out of band: LSB on 7.000.000 (voice below), USB within 3 kHz of the top")
 def _():
@@ -51,10 +62,10 @@ def _():
 
 @case("out of band: split with VFO B somewhere else (13.999.300)")
 def _():
-    m = model(14_026_000, "CWU", b_hz=14_000_000, split=True)
+    m = model(14_026_000, "CWL", b_hz=14_000_000, split=True)
     assert m.tx_vfo == "b"
     assert m.tx_out_of_band() is True
-    m2 = model(14_026_000, "CWU", b_hz=14_030_000, split=True)
+    m2 = model(14_026_000, "CWL", b_hz=14_030_000, split=True)
     assert m2.tx_out_of_band() is False
 
 @case("band_of the carrier")
@@ -174,13 +185,13 @@ def _():
     w._offset_message = ("vfo b set to CWL, like vfo a, for split", _t.monotonic() + 5)
     assert ns["_split_note"](w, m).startswith("vfo b set to CWL")
 
-@case("split offsets: from the station heard -- CWL 14.000.000, up 1 transmits 14.001.700, 0 is zero-beat")
+@case("split offsets: from the station heard -- CWU 14.000.000, up 1 transmits 14.001.700, 0 is zero-beat")
 def _():
     code = lift("uBITX_Link", {"set_split_offset"}, "ubitx_link.py")["set_split_offset"]
     ns = {"STEP_SETTLE_MS": 0}; exec(code, ns)
-    for mode, off, b_dial, carrier in (("CWL", 1000, 14_001_000, 14_001_700),
-                                       ("CWL", 0, 14_000_000, 14_000_700),
-                                       ("CWU", 1000, 14_001_000, 14_000_300),
+    for mode, off, b_dial, carrier in (("CWU", 1000, 14_001_000, 14_001_700),
+                                       ("CWU", 0, 14_000_000, 14_000_700),
+                                       ("CWL", 1000, 14_001_000, 14_000_300),
                                        ("USB", 5000, 14_005_000, 14_005_000)):
         writes = []
         m = model(14_000_000, mode, split=True)
