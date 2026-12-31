@@ -2513,7 +2513,11 @@ class uBITX_Link:
                   # FIX (2026-12-28): CEC 2.0 only: the board it was built for (3, 4,
                   # 5 or 6) at 1064 (0x428, EXT_UBITX_BOARD_VERSION). 1.21's Nano
                   # has 1 KB of EEPROM: never read there.
-                  "board_version": [0x28, 0x04, 1, 0x59, 0, 1]}
+                  "board_version": [0x28, 0x04, 1, 0x59, 0, 1],
+                  # FIX (2026-12-30): THE FIVE KNOB STEPS' SIZES, 343-347
+                  # (TUNING_STEP + 1; 342 is the step chosen). One byte each:
+                  # see steps_to_byte. The rig reads them as it boots.
+                  "tuning_steps": [0x57, 0x01, 5, 0x59, 0, 1]}
     BAND_READS = ("band_head", "band_ranges_1", "band_ranges_2")
     CALLSIGN_KEY = 0x59
     CALLSIGN_MAX = 18
@@ -3728,6 +3732,53 @@ class uBITX_Link:
             raise ValueError(f"{name}: {len(data)} bytes, not {spec[EEPROM.memLength]}")
         address, command = self._eeprom_write(spec, 0, data)
         self._queue_stored(name, list(data) if shown is None else shown, address, command)
+
+    # FIX (2026-12-30): THE KNOB STEPS' SIZES, as the firmware keeps them --
+    # one byte each, the low 6 bits 1 to 63 and the top 2 the power of ten
+    # (byteToSteps in ubitx_20.ino). It takes 1 to 60,000 Hz, and if any of
+    # the five is outside that it throws all five away for 10/50/100/500/1000.
+    TUNING_STEP_MAX = 60000
+    TUNING_STEP_DEFAULTS = (10, 50, 100, 500, 1000)
+
+    @staticmethod
+    def steps_to_byte(hz):
+        """The byte the rig stores for a step of `hz`, or None if it can't."""
+        try:
+            hz = int(hz)
+        except (TypeError, ValueError):
+            return None
+        if not 1 <= hz <= uBITX_Link.TUNING_STEP_MAX:
+            return None
+        for power, unit in enumerate((1, 10, 100, 1000)):
+            if hz % unit == 0 and 1 <= hz // unit <= 63:
+                return (power << 6) | (hz // unit)
+        return None
+
+    @staticmethod
+    def byte_to_steps(b):
+        return (int(b) & 0x3F) * (1, 10, 100, 1000)[(int(b) >> 6) & 3]
+
+    @staticmethod
+    def storable_steps_near(hz):
+        """The storable sizes either side of `hz`: (below, above), None at an end."""
+        sizes = sorted({unit * n for unit in (1, 10, 100, 1000) for n in range(1, 64)
+                        if unit * n <= uBITX_Link.TUNING_STEP_MAX})
+        below = max((s for s in sizes if s < hz), default=None)
+        above = min((s for s in sizes if s > hz), default=None)
+        return below, above
+
+    def write_tuning_steps(self, sizes):
+        """
+        The five knob steps' sizes into EEPROM, finest first by convention.
+        ValueError if any can't be stored. The rig uses them after a restart.
+        """
+        sizes = [int(s) for s in sizes]
+        if len(sizes) != 5:
+            raise ValueError(f"{len(sizes)} steps, not 5")
+        data = [self.steps_to_byte(s) for s in sizes]
+        if None in data:
+            raise ValueError(f"{sizes[data.index(None)]} Hz can't be stored")
+        self.set_rig_bytes("tuning_steps", data, shown=sizes)
 
     def set_callsign(self, callsign, show=False):
         """

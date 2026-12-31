@@ -3507,13 +3507,19 @@ class UbitxCecDesktop(sCTk):
             width=440, height=32, dynamic_resizing=False)
         self.knob_step_picker.pack(side="left")
         self.knob_step_picker.configure(state="disabled")
+        # FIX (2026-12-30): the sizes edited here and written into the radio
+        # (Mark: "strange to send them off to the Settings Editor").
+        self.knob_steps_edit = sCTkButtonSecondary(
+            line, text="Edit steps…", width=100, command=self._open_knob_steps)
+        self.knob_steps_edit.pack(side="left", padx=(10, 0))
+        self.knob_steps_edit.configure(state="disabled")
         sCTkLabelTertiary(
             wrap,
             text="How far one click of the radio's own knob moves. The app sends "
-                 "it again whenever the radio restarts. The five sizes are the "
-                 "radio's; change them in the uBITX Settings Editor. The app's "
-                 "dial is separate: it steps by the digit you pick on the "
-                 "frequency display.",
+                 "it again whenever the radio restarts. The five sizes are kept "
+                 "in the radio: Edit steps… changes them. The app's dial is "
+                 "separate: it steps by the digit you pick on the frequency "
+                 "display.",
             wraplength=640, justify="left").pack(anchor="w", pady=(4, 0))
         self._knob_step_shown = None
         self._knob_step_held_until = 0.0
@@ -5016,6 +5022,123 @@ class UbitxCecDesktop(sCTk):
         number = int(m.active_tuning_preset)
         picker.set(labels[number - 1] if live and 1 <= number <= len(labels) else "")
         picker.configure(state="normal" if live else "disabled")
+        edit = getattr(self, "knob_steps_edit", None)
+        if edit is not None:
+            edit.configure(state="normal" if live else "disabled")
+
+    @staticmethod
+    def _knob_steps_entered(texts, link=None):
+        """
+        FIX (2026-12-30): the five sizes typed in the Edit steps window, as
+        (sizes, "") or (None, what is wrong). Each must be one the radio can
+        store; for one it can't, the nearest it can are named.
+        """
+        link = link or uBITX_Link
+        sizes = []
+        for number, text in enumerate(texts, 1):
+            text = str(text).strip().replace(",", "")
+            try:
+                hz = int(text)
+            except ValueError:
+                return None, f"Step {number}: a whole number of Hz, please."
+            if link.steps_to_byte(hz) is None:
+                if hz < 1 or hz > link.TUNING_STEP_MAX:
+                    return None, f"Step {number}: 1 to {link.TUNING_STEP_MAX:,} Hz."
+                below, above = link.storable_steps_near(hz)
+                near = " or ".join(f"{s:,}" for s in (below, above) if s)
+                return None, (f"Step {number}: the radio can't store {hz:,} Hz. "
+                              f"Nearest: {near}.")
+            sizes.append(hz)
+        return sizes, ""
+
+    def _open_knob_steps(self):
+        """
+        FIX (2026-12-30): the radio's five knob steps, edited and written into
+        its EEPROM, then the radio restarted (VFOs kept) so it reads them.
+        """
+        if not self._knob_step_live() or self.model.locked:
+            return
+        win = sCTkToplevel(self)
+        win.title("Radio knob steps")
+        self._over_app(win, 460, 330)
+        win.transient(self)
+        body = sCTkFrame(win, fg_color="transparent", border_width=0)
+        body.pack(fill="both", expand=True, padx=16, pady=14)
+        sCTkLabelSecondary(body, text="The radio's five knob steps, in Hz").pack(anchor="w")
+        sCTkLabelTertiary(
+            body, text="Finest first. Each is 1 to 63 times 1, 10, 100 or 1000 "
+                       "(so 750 can't be stored, but 700 and 800 can).",
+            wraplength=420, justify="left").pack(anchor="w", pady=(2, 10))
+        row = sCTkFrame(body, fg_color="transparent", border_width=0)
+        row.pack(anchor="w")
+        entries = []
+        for hz in self.model.tuning_presets:
+            e = sCTkEntryPrimary(row, width=72)
+            e.insert(0, str(int(hz)))
+            e.pack(side="left", padx=(0, 6))
+            entries.append(e)
+        status = sCTkLabelTertiary(body, text=" ", wraplength=420, justify="left")
+        status.pack(anchor="w", pady=(10, 0))
+        state = {"written": None}
+
+        def defaults():
+            for e, hz in zip(entries, uBITX_Link.TUNING_STEP_DEFAULTS):
+                e.delete(0, "end")
+                e.insert(0, str(hz))
+
+        def write():
+            m = self.model
+            if not self._knob_step_live() or m.locked:
+                status.configure(text="The radio isn't available, or it's locked.")
+                return
+            sizes, problem = self._knob_steps_entered([e.get() for e in entries])
+            if problem:
+                status.configure(text=problem)
+                return
+            old = [int(s) for s in m.tuning_presets]
+            if sizes == old:
+                status.configure(text="Nothing changed.")
+                return
+            if not sCTkMessagebox.askyesno(
+                    "Write to the radio",
+                    f"Write these knob steps to the radio?\n\n"
+                    f"{'  '.join(map(str, old))}  →  {'  '.join(map(str, sizes))}\n\n"
+                    "The radio is then restarted to use them (VFO A and B are kept).",
+                    yes_text="Write", no_text="Cancel", master=win):
+                return
+            m.settings_pending.pop("tuning_steps", None)
+            try:
+                self.connection.write_tuning_steps(sizes)
+            except ValueError as err:
+                status.configure(text=f"Not written: {err}")
+                return
+            state["written"] = sizes
+            status.configure(text="Writing…")
+            wait(0)
+
+        def wait(waited):
+            if not win.winfo_exists():
+                return
+            m = self.model
+            if "tuning_steps" in m.settings_pending:
+                status.configure(text="Written. Restarting the radio…")
+                self._restart_rig_keeping_vfos()
+                win.after(1500, win.destroy)
+                return
+            if m.cw_write_failed == "tuning_steps" or waited > 10000:
+                status.configure(text="The radio didn't confirm the write: "
+                                      "it may not be saved. Try again.")
+                return
+            win.after(200, lambda: wait(waited + 200))
+
+        footer = sCTkFrame(body, fg_color="transparent", border_width=0)
+        footer.pack(anchor="w", pady=(14, 0))
+        sCTkButtonPrimary(footer, text="Write to radio", width=120,
+                          command=write).pack(side="left", padx=(0, 6))
+        sCTkButtonSecondary(footer, text="Restore defaults", width=120,
+                            command=defaults).pack(side="left", padx=(0, 6))
+        sCTkButtonSecondary(footer, text="Close", width=80,
+                            command=win.destroy).pack(side="left")
 
     def _show_cw(self):
         """

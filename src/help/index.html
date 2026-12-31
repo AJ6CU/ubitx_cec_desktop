@@ -1317,7 +1317,8 @@ then restart the computer.</li>
 <ul>
   <li><b>On most radios this is the only place to change it.</b> With the KD8CEC firmware from December 2026, the radio's function button no longer opens the menu where the step used to be changed.</li>
   <li><b>Kept by uBITX CEC Desktop.</b> The radio forgets the step when it restarts, so uBITX CEC Desktop sends your choice again each time it connects or restarts the radio. Until you choose, it uses the finest step.</li>
-  <li><b>The five sizes are the radio's.</b> Change them with the uBITX Settings Editor; the buttons show whatever the radio reports.</li>
+  <li><b>The five sizes are kept in the radio.</b> <span class="ui">Edit steps…</span> changes them: type the five sizes in Hz, finest first, and <span class="ui">Write to radio</span>. uBITX CEC Desktop writes them into the radio and restarts it so it reads them; VFO A and B are kept. <span class="ui">Restore defaults</span> fills in 10, 50, 100, 500 and 1000. The uBITX Settings Editor changes the same five.</li>
+  <li><b>Sizes the radio can store:</b> 1 to 63 times 1, 10, 100 or 1000 Hz, up to 60,000 Hz. So 25, 250 and 2500 are fine, but 750 isn't (choose 700 or 800). uBITX CEC Desktop names the nearest sizes it can store. (If any of the five were out of range, the radio would ignore all five and use its defaults.)</li>
   <li><b>uBITX CEC Desktop's own dial is separate.</b> It steps by the digit you pick on the frequency display, whatever the radio's knob step is.</li>
   <li><b>Older firmware:</b> KD8CEC firmware from before December 2026 rounds every frequency it's sent to this step, so a 10 Hz move from uBITX CEC Desktop is lost at 100 Hz. With older firmware, keep the finest step.</li>
 </ul>

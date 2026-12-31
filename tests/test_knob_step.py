@@ -43,6 +43,7 @@ quiet = types.SimpleNamespace(debug=lambda *a, **k: None, warn=lambda *a, **k: N
 
 # ---- the link -----------------------------------------------------------
 lsrc, lfound = lift("ubitx_link.py", {"Set_Tuning_Preset"})
+lsrc_all = lsrc
 
 def link():
     sent = []
@@ -205,5 +206,86 @@ def _():
     order = [getattr(c.func, "attr", "") for c in ast.walk(node) if isinstance(c, ast.Call)]
     assert "_put_back_knob_step" in order, "not called"
     assert order.index("_put_back_knob_step") < order.index("restore_vfos"), order
+
+
+# ---- 0048: the sizes edited and written into the radio ----------------------
+SNAMES = {"steps_to_byte", "byte_to_steps", "storable_steps_near", "write_tuning_steps"}
+ssrc, sfound = lift("ubitx_link.py", SNAMES)
+
+def steps_link():
+    wrote = []
+    class L:
+        TUNING_STEP_MAX = 60000
+        TUNING_STEP_DEFAULTS = (10, 50, 100, 500, 1000)
+    ns = {}
+    bind(L, ssrc, sfound, ns, on_class=True)
+    ns["uBITX_Link"] = L
+    l = L()
+    l.set_rig_bytes = lambda name, data, shown=None: wrote.append((name, list(data), shown))
+    return l, wrote
+
+def firmware_byte_to_steps(b):          # ubitx_20.ino byteToSteps, as written
+    power, base = b >> 6, b & 0x3F
+    return base * {1: 10, 2: 100, 3: 1000}.get(power, 1)
+
+@case("0048: every storable size encodes to a byte the firmware reads back as it")
+def _():
+    l, _ = steps_link()
+    sizes = {u * n for u in (1, 10, 100, 1000) for n in range(1, 64) if u * n <= 60000}
+    for hz in sizes:
+        b = l.steps_to_byte(hz)
+        assert b is not None and 0 <= b <= 255, hz
+        assert firmware_byte_to_steps(b) == hz == l.byte_to_steps(b), (hz, b)
+
+@case("0048: sizes the radio can't store are refused, with the nearest named")
+def _():
+    l, _ = steps_link()
+    for bad in (0, -5, 65, 750, 6500, 61000, 63000, "x"):
+        assert l.steps_to_byte(bad) is None, bad
+    assert l.storable_steps_near(750) == (700, 800)
+    assert l.storable_steps_near(65) == (63, 70)
+
+@case("0048: the five sizes go to EEPROM 343-347 in one write")
+def _():
+    l, wrote = steps_link()
+    l.write_tuning_steps([10, 25, 100, 250, 1000])
+    name, data, shown = wrote[0]
+    assert name == "tuning_steps" and shown == [10, 25, 100, 250, 1000], wrote
+    assert [firmware_byte_to_steps(b) for b in data] == [10, 25, 100, 250, 1000], data
+    spec = None
+    tree = ast.parse(lsrc_all)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "RIG_EEPROM":
+            spec = ast.literal_eval(node.value)["tuning_steps"]
+    assert spec is not None, "no RIG_EEPROM entry"
+    assert spec[0] + 256 * spec[1] == 343 and spec[2] == 5, spec
+    assert spec[0] + spec[1] + spec[2] < 256, "the firmware's checksum"
+
+@case("0048: a bad size or a wrong count raises, nothing written")
+def _():
+    l, wrote = steps_link()
+    for sizes in ([10, 50, 750, 500, 1000], [10, 50, 100, 500]):
+        try:
+            l.write_tuning_steps(sizes)
+            assert False, sizes
+        except ValueError:
+            pass
+    assert wrote == [], wrote
+
+esrc, efound = lift("ubitx_cec_desktop.py", {"_knob_steps_entered"}, cls="UbitxCecDesktop")
+
+@case("0048: the Edit steps window's entries checked, the nearest named")
+def _():
+    l, _ = steps_link()
+    E = type("E", (), {})
+    bind(E, esrc, efound, {"uBITX_Link": type(l)}, on_class=True)
+    f = E._knob_steps_entered
+    assert f(["10", "50", "100", "500", "1,000"], type(l)) == ([10, 50, 100, 500, 1000], "")
+    sizes, problem = f(["10", "50", "750", "500", "1000"], type(l))
+    assert sizes is None and "Step 3" in problem and "700 or 800" in problem, problem
+    sizes, problem = f(["10", "fifty", "100", "500", "1000"], type(l))
+    assert sizes is None and "Step 2" in problem, problem
+    sizes, problem = f(["10", "50", "100", "500", "70000"], type(l))
+    assert sizes is None and "60,000" in problem, problem
 
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")
