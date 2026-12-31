@@ -175,6 +175,8 @@ def app(m, stored=None):
         w.restarts += 1
     w.connection = types.SimpleNamespace(restore_vfos=restore, restart_rig=restart,
                                          _tx_write_state=None)
+    # FIX (2026-12-30): the knob step goes first; test_knob_step.py covers it.
+    w._put_back_knob_step = lambda: None
     return w
 
 def run_timers(w, limit=200):

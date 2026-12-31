@@ -57,6 +57,9 @@ default_config_data = {
     "Radio Audio Output": "",
     "Rigctl Server Port": 4533,
     "Rigctl USB On Connect": "True",
+    # FIX (2026-12-30): the radio's knob step, 1 to 5 -- the RX tab's
+    # "Radio knob step", sent after every boot. 1 is the finest.
+    "Rig Tuning Preset": "1",
     # 1 to start the SDR program if it is not already running. An SDR that
     # was already running is left running when this application closes; one
     # this application started is closed with it.

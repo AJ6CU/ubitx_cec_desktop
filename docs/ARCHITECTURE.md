@@ -480,11 +480,15 @@ values. `RadioModel` should take A and B from `va`/`vb`, the active VFO from
 the firmware: if `va`/`vb` only arrive at startup, the standby readout would
 go stale.
 
-**Whether the rounding fix belongs in the transport.** *Settled:* the link
-sets the finest tuning preset once, at connect, so no write is ever
-truncated and nothing has to save and restore the preset around it. What
-the rig would store is still known -- `as_the_rig_would_store()` -- for
-matching a confirmation.
+**Whether the rounding fix belongs in the transport.** *Settled, then
+changed (2026-12-30):* the link set the finest tuning preset once, at
+connect, so no write was truncated. The KD8CEC firmware from December 2026
+no longer rounds what it is sent -- only its knob steps by the preset -- and
+the operator now chooses the radio's knob step on the RX tab. The app sends
+that choice (the finest until chosen) once the rig has answered after every
+boot (`_put_back_knob_step`, before the VFOs are put back); a fixed moment
+after the reboot command was lost on the Nano R4, still restarting then.
+`as_the_rig_would_store()` still describes older firmware's rounding.
 
 **A common backend interface.** *Settled, and it turned out to be two things.*
 

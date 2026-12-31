@@ -423,7 +423,7 @@ The jumper sets the adapter's signal levels from its own supply. Connecting the 
 <p>The Nextion then shows what the radio sends it. Touching it does nothing, and its secondary pages, which ask the radio for their data, stay empty. Two differences from uBITX CEC Desktop's display, to be improved in a later version:</p>
 <ul>
   <li><b>CW:</b> with the CW offset applied to transmit, the Nextion's frequency is off by the CW offset. uBITX CEC Desktop's own displays are right.</li>
-  <li><b>The tuning step:</b> the Nextion shows the radio's finest step, which uBITX CEC Desktop selects so that nothing it sends is rounded. uBITX CEC Desktop's dial steps by the digit you selected.</li>
+  <li><b>The tuning step:</b> the Nextion shows the radio's knob step, chosen on the <a href="#knob-step">RX tab</a>. uBITX CEC Desktop's dial steps by the digit you selected.</li>
 </ul>
 <p>Changing bands brings the Nextion back in step.</p>
 
@@ -582,7 +582,7 @@ bash uBITX-CEC-Desktop-<i>version</i>/install.sh</code></pre></li>
   <figcaption>Choosing the radio's port.</figcaption>
 </figure>
 
-<p id="connect-does"><b>What connecting does.</b> uBITX CEC Desktop restarts the radio, because the radio sends all of its values as it starts up, and that's how uBITX CEC Desktop learns them. It then sets the radio's tuning step to its finest, so a 10 Hz step isn't rounded away. The radio always starts on <b>VFO A</b>.</p>
+<p id="connect-does"><b>What connecting does.</b> uBITX CEC Desktop restarts the radio, because the radio sends all of its values as it starts up, and that's how uBITX CEC Desktop learns them. Once the radio has answered, uBITX CEC Desktop sets the radio's <a href="#knob-step">knob step</a> to the one chosen on the RX tab (the finest until you choose). The radio always starts on <b>VFO A</b>.</p>
 
 <p>If some values don't arrive, uBITX CEC Desktop restarts the radio once or twice more to ask again. A radio that takes a few seconds to boot is waited for; one that never answers is reported as "not answering: is it switched on?".</p>
 
@@ -1230,7 +1230,7 @@ then restart the computer.</li>
 <h3>Receive and transmit</h3>
 <ul>
   <li><b>RX panel (left).</b> The frequency you're listening on. Tune with the physical knob, or click a digit and scroll over the virtual knob to change it. You can also left click on the virtual knob to move the selected digit down, or right click to move it up. <span class="ui">RIT</span> turns receive incremental tuning on; the note beside it shows the offset and the frequency you'll transmit on. <span class="ui">Lock</span> is the radio's lock: everything that would change the radio or the SDR is grayed while it's on.</li>
-  <li><b>Tip: coarse and fine.</b> Leave the app's dial on the hundreds digit for the bigger moves and get close to the signal. Then fine-tune with the radio's own knob: it always moves the tens digit, 10 Hz a step, because <a href="#connect-does">connecting</a> sets the radio's step to its finest.</li>
+  <li><b>Tip: coarse and fine.</b> Leave the app's dial on the hundreds digit for the bigger moves and get close to the signal. Then fine-tune with the radio's own knob, which moves by the <a href="#knob-step">Radio knob step</a> chosen on the RX tab: 10 Hz a click unless you change it.</li>
   <li><b>TX panel (right).</b> The frequency you'll transmit on, with <span class="ui">off air</span> / <span class="ui">on air</span>. It shows a different VFO only in split. <span class="ui">TX off</span> is KD8CEC's practice mode: the radio keys everything but the transmit relay, so nothing goes out. Use it to practice CW.</li>
   <!-- FIX (2026-12-16): RC3 items 3, 4 and 10 -->
   <li><b>In CW, RX and TX differ by the sidetone.</b> RX shows the radio's dial. TX shows where you actually transmit: one sidetone away from the dial (below it in CWU, above in CWL), which is also where a station is when you hear it at your sidetone pitch. The note under TX gives the offset, for example "−700 Hz cw tone". Log QSO logs the TX frequency.</li>
@@ -1297,7 +1297,7 @@ then restart the computer.</li>
 
 <figure class="missing">
   <img src="images/rx.png" alt="The RX tab" onerror="this.parentNode.classList.add('missing')" onload="this.parentNode.classList.remove('missing')">
-  <div class="ph">Screenshot to come: the RX tab, listening through the rig, ATT and IFS shown.</div>
+  <div class="ph">Screenshot to come: the RX tab, listening through the rig, ATT and IFS and the radio knob step shown.</div>
   <figcaption>The RX tab.</figcaption>
 </figure>
 
@@ -1310,6 +1310,17 @@ then restart the computer.</li>
   <li><span class="ui">IFS</span> (IF shift) moves the passband, from −20000 to +20000 Hz in steps of 50. Moving the slider turns IFS on.</li>
 </ul>
 <p>A slider is sent to the radio once you stop dragging; the display then shows what the radio reports back.</p>
+
+<!-- FIX (2026-12-30): the radio's knob step (Mark) -->
+<h3 id="knob-step">Radio knob step</h3>
+<p>How far one click of the radio's own tuning knob moves. The five buttons are the radio's five tuning steps, usually 10 Hz, 50 Hz, 100 Hz, 500 Hz and 1 kHz; the one lit is the step the radio is using. Click another to change it.</p>
+<ul>
+  <li><b>On most radios this is the only place to change it.</b> With the KD8CEC firmware from December 2026, the radio's function button no longer opens the menu where the step used to be changed.</li>
+  <li><b>Kept by uBITX CEC Desktop.</b> The radio forgets the step when it restarts, so uBITX CEC Desktop sends your choice again each time it connects or restarts the radio. Until you choose, it uses the finest step.</li>
+  <li><b>The five sizes are the radio's.</b> Change them with the uBITX Settings Editor; the buttons show whatever the radio reports.</li>
+  <li><b>uBITX CEC Desktop's own dial is separate.</b> It steps by the digit you pick on the frequency display, whatever the radio's knob step is.</li>
+  <li><b>Older firmware:</b> KD8CEC firmware from before December 2026 rounds every frequency it's sent to this step, so a 10 Hz move from uBITX CEC Desktop is lost at 100 Hz. With older firmware, keep the finest step.</li>
+</ul>
 
 <!-- ============================================================== -->
 <h2 id="channels">4. Channels</h2>

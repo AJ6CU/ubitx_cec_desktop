@@ -2828,6 +2828,9 @@ class UbitxCecDesktop(sCTk):
         writes have had time to land. Nothing kept (the first run), or the
         rig not in a state to be tuned, and noting starts at once.
         """
+        # FIX (2026-12-30): the knob step first -- older firmware rounds the
+        # frequencies that follow to it.
+        self._put_back_knob_step()
         s = self.model
         sent = False
         if (spots and self.rig_state == "connected" and self.connection is not None
@@ -3488,6 +3491,32 @@ class UbitxCecDesktop(sCTk):
                                                 justify="left")
         self.front_end_note.pack(anchor="w", pady=(4, 0))
         self._front_end_shown = None
+
+        # FIX (2026-12-30): THE RADIO'S KNOB STEP (Mark). With the F button's
+        # menu off (NO_FKEY_MENU) the radio has no way left to change it, and
+        # the firmware no longer rounds what the app sends, so the step is the
+        # operator's to choose: one of the radio's own five presets. It is the
+        # RADIO's knob only -- the app's dial steps by the digit chosen on the
+        # frequency display, as before.
+        line = sCTkFrame(wrap, fg_color="transparent", border_width=0)
+        line.pack(anchor="w", pady=(16, 0))
+        sCTkLabelSecondary(line, text="Radio knob step").pack(side="left", padx=(0, 14))
+        self.knob_step_picker = sCTkSegmentedButton(
+            line, values=self._knob_step_labels(self.model.tuning_presets),
+            command=self._knob_step_picked,
+            width=440, height=32, dynamic_resizing=False)
+        self.knob_step_picker.pack(side="left")
+        self.knob_step_picker.configure(state="disabled")
+        sCTkLabelTertiary(
+            wrap,
+            text="How far one click of the radio's own knob moves. The app sends "
+                 "it again whenever the radio restarts. The five sizes are the "
+                 "radio's; change them in the uBITX Settings Editor. The app's "
+                 "dial is separate: it steps by the digit you pick on the "
+                 "frequency display.",
+            wraplength=640, justify="left").pack(anchor="w", pady=(4, 0))
+        self._knob_step_shown = None
+        self._knob_step_held_until = 0.0
 
         # AGC is on Operate, beside NR and Notch -- one control, not two.
 
@@ -4916,6 +4945,77 @@ class UbitxCecDesktop(sCTk):
         else:
             note = "No rig connected."
         self.front_end_note.configure(text=note)
+
+    # FIX (2026-12-30): the radio's knob step on the RX tab ---------------
+    KNOB_STEP_HOLD_S = 1.5          # the rig reports the old one until then
+
+    @staticmethod
+    def _knob_step_labels(presets):
+        """
+        The radio's five presets as the buttons name them: "10 Hz", "1 kHz",
+        "2.5 kHz". A size that appears twice (a custom set in the Settings
+        Editor can do that) gets its number too, because each button needs
+        a name of its own.
+        """
+        labels = []
+        for number, hz in enumerate(presets, 1):
+            hz = int(hz)
+            text = f"{hz / 1000:g} kHz" if hz >= 1000 and hz % 100 == 0 else f"{hz} Hz"
+            if text in labels:
+                text = f"{text} ({number})"
+            labels.append(text)
+        return labels
+
+    def _knob_step_live(self):
+        return (self._ready and self.rig_state == "connected"
+                and self.connection is not None)
+
+    def _knob_step_picked(self, label):
+        """A step chosen: remembered, and sent to the radio."""
+        labels = self._knob_step_labels(self.model.tuning_presets)
+        self._knob_step_shown = None                # repainted once the hold ends
+        if not self._knob_step_live() or label not in labels:
+            self._show_knob_step()
+            return
+        number = labels.index(label) + 1
+        gv.config.set_Rig_Tuning_Preset(number)
+        self._knob_step_held_until = time.monotonic() + self.KNOB_STEP_HOLD_S
+        self.connection.Set_Tuning_Preset(number)
+
+    def _put_back_knob_step(self):
+        """
+        The step chosen on the RX tab, sent once the radio has answered after
+        a boot: the radio keeps it in memory only, so every restart puts its
+        own back. Sent once the rig is answering rather than a fixed moment
+        after the reboot command -- on the Nano R4 that moment fell while it
+        was still restarting, and the command was lost.
+
+        1 (the finest) until the operator chooses: with firmware older than
+        December 2026 the radio rounds every frequency it is sent to its step.
+        """
+        if self.rig_state != "connected" or self.connection is None:
+            return
+        self._knob_step_shown = None
+        self._knob_step_held_until = time.monotonic() + self.KNOB_STEP_HOLD_S
+        self.connection.Set_Tuning_Preset(gv.config.get_Rig_Tuning_Preset())
+
+    def _show_knob_step(self):
+        """The radio's presets and the active one, as reported. Only on a change."""
+        picker = getattr(self, "knob_step_picker", None)
+        if picker is None or time.monotonic() < self._knob_step_held_until:
+            return
+        m = self.model
+        live = self._knob_step_live()
+        shown = (tuple(m.tuning_presets), m.active_tuning_preset, live)
+        if shown == self._knob_step_shown:
+            return
+        self._knob_step_shown = shown
+        labels = self._knob_step_labels(m.tuning_presets)
+        picker.configure(state="normal")
+        picker.configure(values=labels)
+        number = int(m.active_tuning_preset)
+        picker.set(labels[number - 1] if live and 1 <= number <= len(labels) else "")
+        picker.configure(state="normal" if live else "disabled")
 
     def _show_cw(self):
         """
@@ -8453,6 +8553,7 @@ class UbitxCecDesktop(sCTk):
         self._note_vfos()        # FIX (2026-12-25): VFO A and B, RC3 item 17
         self._keep_split_modes() # FIX (2026-12-16): one mode on both VFOs in split
         self._show_front_end()   # FIX (2026-11-10): ATT and IFS, as reported
+        self._show_knob_step()   # FIX (2026-12-30): the radio's knob step
         self._show_callsign()    # FIX (2026-11-06): the rig's callsign
 
         # Latched controls read as lit or unlit.

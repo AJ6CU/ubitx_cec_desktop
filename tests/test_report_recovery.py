@@ -61,10 +61,15 @@ def _():
     w, log, run = app([{"vs": "x"}], transmitting=True); run()
     assert log == [], log
 
-@case("the link's restart puts the fine tuning preset back")
+@case("the link's restart reboots, and leaves the tuning preset to the app")
 def _():
+    # FIX (2026-12-30): the preset is sent by the app once the rig has
+    # answered (_put_back_knob_step), not a fixed moment after the reboot --
+    # lost on the Nano R4, which is still restarting then.
     assert "def restart_rig" in lsrc, "no restart_rig"
     body = lsrc.split("def restart_rig")[1].split("\n    def ")[0]
-    assert "reboot_ubitx()" in body and "Set_Tuning_Preset(1)" in body, body[-200:]
+    code = "\n".join(l for l in body.splitlines() if not l.strip().startswith("#"))
+    code = code.split('"""')[-1]
+    assert "reboot_ubitx()" in code and "Set_Tuning_Preset(" not in code, code[-200:]
 
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")

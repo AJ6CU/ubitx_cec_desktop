@@ -344,31 +344,14 @@ class uBITX_Link:
 
         self._ubitx_reader = self._input(self)
 
-        # THE FINEST PRESET, ONCE, AND LEFT THERE.
-        #
-        # AFTER the reader, not inside it. The reader's constructor once ran
-        # a blocking read of its own, before toRadioCommandDict existed, so a
-        # command sent from there failed on an attribute not yet assigned.
-        # That read is gone, but the rule stands: commands belong out here,
-        # the reader reads.
-        #
-        # The rig rounds every frequency it is given to the active tuning
-        # preset -- a dial-step setting with a side effect on frequency
-        # entry. At 100 Hz a 10 Hz tuning step simply vanishes: the digit
-        # turns, the rig rounds it away, and nothing moves.
-        #
-        # channels.py worked around this per operation, forcing the preset
-        # to its finest value and restoring it afterwards, with a comment
-        # explaining that a channel recalled at 7.032.100 came back as
-        # 7.032.000 otherwise. Doing it once at connect costs two fewer
-        # commands on every write and removes the workaround from everywhere
-        # that would otherwise need it.
-        #
-        # What it changes: the rig's OWN knob now steps at the finest rate
-        # too. For a desktop controller that is the right trade -- and the
-        # operator can still change it on the rig, which reports it and this
-        # model follows, so the rounding tolerance stays correct either way.
-        self.Set_Tuning_Preset(1)
+        # FIX (2026-12-30): NO TUNING PRESET HERE ANY MORE. It was sent a
+        # fixed 0.25 s after the reboot command, to stop the rig rounding fine
+        # steps away. On the Nano R4 the rig is still restarting then and the
+        # command was lost (the trace showed "Active Tuning Preset: 2"), and
+        # the KD8CEC firmware from December 2026 no longer rounds what it is
+        # sent. The app now sends the operator's choice from the RX tab once
+        # the rig has answered, after every boot: see the app's
+        # _put_back_knob_step.
 
 
     @property
@@ -2125,10 +2108,27 @@ class uBITX_Link:
         #            ]
         # self.sendCommandToMCU(bytes(command))
 
-    def Set_Tuning_Preset(self, rate: bytes):
-        console.debug("rig", "Set_Tuning_Preset")
+    def Set_Tuning_Preset(self, rate):
+        """
+        Chooses the rig's knob step: one of its five tuning presets, 1 (the
+        finest) to 5. True if sent.
+
+        FIX (2026-12-30): CHECKED HERE because the firmware does not check it:
+        it takes the byte as an index into its table of five steps, so 0 or 6
+        would read outside it. The rig keeps it in memory only, not EEPROM,
+        and reports it back as "cn" on its next display update.
+        """
+        try:
+            rate = int(rate)
+        except (TypeError, ValueError):
+            rate = 0
+        if not 1 <= rate <= 5:
+            console.warn(f"[rig] tuning preset {rate} not sent: the rig has 1 to 5")
+            return False
+        console.debug("rig", f"Set_Tuning_Preset {rate}")
         command = [self.toRadioCommandDict["TS_CMD_TUNESTEP"], rate, 0, 0, 0]
         self.sendCommandToMCU(bytes(command))
+        return True
 
     def set_role_frequency(self, role, hz):
         """
@@ -4244,13 +4244,11 @@ class uBITX_Link:
         boots. The rig sends everything again as it boots and the reader,
         already running, takes it through the ordinary handlers.
 
-        THE TUNING PRESET AGAIN, as at connect (see __init__): the reboot puts
-        the rig's own back, and at a coarse one the rig rounds away fine
-        tuning steps. Sent at the same moment after the reboot command as at
-        connect.
+        THE TUNING PRESET is not sent here (FIX 2026-12-30): the reboot puts
+        the rig's own back, and the app sends the operator's once the rig has
+        answered again -- see the app's _put_back_knob_step.
         """
         self.reboot_ubitx()
-        self.root.after(int(REBOOT_SETTLE * 1000), lambda: self.Set_Tuning_Preset(1))
         # The calibration and BFOs written are in use from this boot; the rig
         # does not report them, so nothing else would clear them.
         self._model.settings_pending.clear()

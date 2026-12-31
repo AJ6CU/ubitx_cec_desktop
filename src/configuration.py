@@ -436,6 +436,23 @@ class ConfigurationManager:
         self.saveConfig()
         self._notify_observers("Rigctl USB On Connect", on)
 
+    def get_Rig_Tuning_Preset(self) -> int:
+        """
+        FIX (2026-12-30): the radio's knob step chosen on the RX tab, 1 to 5
+        (the radio's own five presets, finest first). Anything else -- a
+        hand-edited file -- is 1: the firmware does not check the number.
+        """
+        try:
+            n = int(self.getValueOrDefault("Rig Tuning Preset"))
+        except (TypeError, ValueError):
+            return 1
+        return n if 1 <= n <= 5 else 1
+
+    def set_Rig_Tuning_Preset(self, n: int):
+        self.config_data["Rig Tuning Preset"] = str(int(n))
+        self.saveConfig()
+        self._notify_observers("Rig Tuning Preset", int(n))
+
     def get_Rigctl_Server_Port(self) -> int:
         """FIX (2026-12-18): the rigctld server's port -- 4533 unless changed."""
         return int(self.getValueOrDefault("Rigctl Server Port"))
