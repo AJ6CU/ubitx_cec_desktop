@@ -174,7 +174,7 @@ def _():
     app, _, p = protocol()
     app.model.mode_a = "CWL"
     told = []
-    app.digital_mode_note = lambda old: told.append(old)
+    app.digital_mode_note = lambda old, why="keyed": told.append(old)
     assert p.handle("T 1") == "RPRT 0\n"
     assert app.connection.sent == [("mode", "USB")], app.connection.sent
     app.advance(rs.MODE_SETTLE_MS)
@@ -191,24 +191,58 @@ def _():
     app.advance(rs.MODE_SETTLE_MS + rs.KEEPALIVE_MS)
     assert ("ptt", True) not in app.connection.sent, app.connection.sent
 
-@case("F in CW: the frequency only -- the program sets the mode itself")
+@case("a program's first F with the radio in LSB (Mark, 2026-12-30: WSJT-X never sends M at start): USB, said once")
+def _():
+    # Mark's --debug rigctl: WSJT-X read "m" (LSB) and set F three times, and
+    # never asked for a mode, so nothing decoded.
+    app, _, p = protocol()
+    app.model.mode_a = "LSB"
+    told = []
+    app.digital_mode_note = lambda old, why="keyed": told.append((old, why))
+    p.handle("F 7074055", client=1); p.handle("F 7074000", client=1)
+    assert app.connection.sent.count(("mode", "USB")) == 1, app.connection.sent
+    app.advance(0)
+    assert told == [("LSB", "connected")], told
+
+@case("the first F only: the operator's LSB afterwards is left alone; a new program is checked again")
+def _():
+    app, dm, p = protocol()
+    p.handle("F 7074000", client=1)                 # in USB: nothing to do
+    app.model.mode_a = "LSB"                        # the operator's choice
+    p.handle("F 7074100", client=1)
+    assert ("mode", "USB") not in app.connection.sent, app.connection.sent
+    dm._client_gone(1); dm._poll()                 # the socket thread's release, on the main loop
+    p.handle("F 7074000", client=2)
+    assert ("mode", "USB") in app.connection.sent, app.connection.sent
+
+@case("USB on connect turned off in Setup: the frequency only")
+def _():
+    app, dm, p = protocol()
+    dm.usb_on_connect = False
+    app.model.mode_a = "CWU"
+    p.handle("F 10136000", client=1)
+    assert ("mode", "USB") not in app.connection.sent, app.connection.sent
+
+@case("PTT in LSB: USB first, then the PTT (2026-12-30: LSB too, not only CW)")
 def _():
     app, _, p = protocol()
-    app.model.mode_a = "CWU"
-    tuned = []
-    app.connection.tune_to = lambda hz, mode=None: tuned.append((hz, mode))
-    p.handle("F 10136000")
-    assert tuned == [(10136000, None)], tuned
-    assert ("mode", "USB") not in app.connection.sent
+    app.model.mode_a = "LSB"
+    told = []
+    app.digital_mode_note = lambda old, why="keyed": told.append((old, why))
+    p.handle("T 1")
+    assert app.connection.sent == [("mode", "USB")], app.connection.sent
+    app.advance(rs.MODE_SETTLE_MS)
+    assert app.connection.sent == [("mode", "USB"), ("ptt", True)], app.connection.sent
+    assert told == [("LSB", "keyed")], told
 
 @case("a switch out of CW is announced once, not again while the radio catches up")
 def _():
     app, _, p = protocol()
     app.model.mode_a = "CWU"
     told = []
-    app.digital_mode_note = lambda old: told.append(old)
+    app.digital_mode_note = lambda old, why="keyed": told.append(old)
     dm = p.rig
-    assert dm._leave_cw("keyed PTT") and dm._leave_cw("keyed PTT")
+    assert dm._leave_for_usb("keyed PTT") and dm._leave_for_usb("keyed PTT")
     app.advance(0)
     assert told == ["CWU"], told
 
@@ -217,7 +251,7 @@ def _():
     app, _, p = protocol()
     app.model.mode_a = "CWU"
     told = []
-    app.digital_mode_note = lambda old: told.append(old)
+    app.digital_mode_note = lambda old, why="keyed": told.append(old)
     app.connection.set_mode_everywhere = lambda mode: app.connection.sent.append(("mode", mode))  # not reported yet
     p.handle("M USB -1"); p.handle("T 1")
     assert app.connection.sent == [("mode", "USB")], app.connection.sent
@@ -380,6 +414,7 @@ def _():
     import defaultubitx_cec_desktop as d
     assert d.default_config_data["Rigctl Server Switch"] == "False"
     assert d.default_config_data["Rigctl Server Port"] == 4533
+    assert d.default_config_data["Rigctl USB On Connect"] == "True"
 
 for line in out:
     print(line)

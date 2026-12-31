@@ -1229,6 +1229,7 @@ class UbitxCecDesktop(sCTk):
         # window is up (_start_digital), if Setup has it on.
         self.digital = DigitalModes(self)
         self.digital.on_status = self._show_digital_status
+        self.digital.usb_on_connect = gv.config.get_Rigctl_USB_On_Connect()   # FIX (2026-12-30)
 
         #   initialize radio connection
         #
@@ -5394,6 +5395,15 @@ class UbitxCecDesktop(sCTk):
         self.digital_port.bind("<Return>", lambda e: self._save_digital_port())
         self.digital_port.bind("<FocusOut>", lambda e: self._save_digital_port())
 
+        # FIX (2026-12-30): USB when a program connects (rigctl_server's
+        # usb_on_connect) -- on unless a logger following LSB needs it off.
+        line = self._settings_line(box, "USB", 58)
+        self.digital_usb_switch = sCTkSwitch(line, text="Put the radio in USB when a program connects",
+                                             command=self._save_digital_usb)
+        self.digital_usb_switch.pack(side="left")
+        if gv.config.get_Rigctl_USB_On_Connect():
+            self.digital_usb_switch.select()
+
         line = self._settings_line(box, "", 58)
         sCTkLabelTertiary(
             line, text="In WSJT-X: Rig \"Hamlib NET rigctl\", server localhost:port, PTT CAT",
@@ -5407,6 +5417,11 @@ class UbitxCecDesktop(sCTk):
             self.digital.start(gv.config.get_Rigctl_Server_Port())
         else:
             self.digital.stop()
+
+    def _save_digital_usb(self):
+        on = bool(self.digital_usb_switch.get())
+        gv.config.set_Rigctl_USB_On_Connect(on)
+        self.digital.usb_on_connect = on
 
     def _save_digital_switch(self):
         gv.config.set_Rigctl_Server_Switch(bool(self.digital_switch.get()))
@@ -6544,7 +6559,7 @@ class UbitxCecDesktop(sCTk):
             return self.CW_KEYERS.get(value, str(value))
         return str(value)
 
-    def digital_mode_note(self, old_mode):
+    def digital_mode_note(self, old_mode, why="keyed"):
         """
         FIX (2026-12-24): a digital-mode program keyed the radio in CW, and the
         rigctl server switched it to USB first (see DigitalModes.set_ptt).
@@ -6568,17 +6583,24 @@ class UbitxCecDesktop(sCTk):
         win = sCTkToplevel(self)
         self._usb_note = win
         win.title("Switched to USB")
-        self._over_app(win, 440, 210)
+        self._over_app(win, 440, 240)
         body = sCTkFrame(win, fg_color="transparent", border_width=0)
         body.pack(fill="both", expand=True, padx=16, pady=14)
         sCTkLabelSecondary(
             body, wraplength=400, justify="left",
-            text=(f"A digital-mode program (WSJT-X, for example) keyed the radio "
-                  f"while it was in {old_mode}. Digital modes need USB, so "
-                  f"uBITX CEC Desktop switched the radio to USB before "
-                  f"transmitting.\n\nWSJT-X sets the mode only when it "
-                  f"connects: if the radio's mode is changed afterwards, it "
-                  f"stays changed. Leave the radio in USB for digital modes.")
+            # FIX (2026-12-30): also on a program's first frequency (why
+            # "connected"), and the rule as WSJT-X really has it -- it sets the
+            # mode on a band change, not when it starts (Mark's --debug rigctl).
+            text=((f"A digital-mode program (WSJT-X, for example) connected while "
+                   f"the radio was in {old_mode}. Digital modes need USB, so "
+                   f"uBITX CEC Desktop switched the radio to USB." if why == "connected" else
+                   f"A digital-mode program (WSJT-X, for example) keyed the radio "
+                   f"while it was in {old_mode}. Digital modes need USB, so "
+                   f"uBITX CEC Desktop switched the radio to USB before "
+                   f"transmitting.")
+                  + "\n\nWSJT-X sets the mode when you change band, not when it "
+                  "starts, and not after you change the radio's mode yourself. "
+                  "Leave the radio in USB for digital modes.")
         ).pack(anchor="w")
         sCTkButtonSecondary(body, text="OK", width=80,
                             command=win.destroy).pack(anchor="e", pady=(12, 0))

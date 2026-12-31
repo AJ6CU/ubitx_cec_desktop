@@ -185,7 +185,7 @@ class RigctlProtocol:
                 return rprt(RIG_EINVAL)
             if not LOWEST_HZ <= hz <= HIGHEST_HZ:
                 return rprt(RIG_EINVAL)
-            return rprt(self.call(lambda: self.rig.set_freq(hz)))
+            return rprt(self.call(lambda: self.rig.set_freq(hz, client)))
 
         if cmd == "m":
             mode, width = self.call(self.rig.get_mode)
@@ -351,6 +351,13 @@ class DigitalModes:
         self._ptt_owner = None
         self._keepalive_id = None
         self.on_status = None           # called on the main loop when the status changes
+        # FIX (2026-12-30): USB FOR A PROGRAM THAT HAS JUST CONNECTED. WSJT-X reads
+        # the mode when it starts but sets it only on a band change, so a radio
+        # left in LSB stayed there and nothing decoded (Mark's --debug rigctl:
+        # "m" answered LSB, no "M" at all). The first frequency a program sets
+        # puts the radio in USB, once per program, unless Setup turns it off.
+        self.usb_on_connect = True
+        self._usb_checked = set()       # the programs whose first frequency has been seen
 
     # -- starting and stopping (main loop) ---------------------------------
     def start(self, port):
@@ -423,6 +430,7 @@ class DigitalModes:
     def _client_gone(self, client):
         # On a socket thread: the release happens on the main loop.
         self._queue.put(lambda: self._release_ptt(client))
+        self._queue.put(lambda: self._usb_checked.discard(client))
 
     # -- the rig (main loop) ---------------------------------------------------
     def _connected(self):
@@ -446,7 +454,7 @@ class DigitalModes:
             return int(pending)
         return int(m.frequency(m.rx_vfo))
 
-    def set_freq(self, hz):
+    def set_freq(self, hz, client=None):
         if not self._connected():
             return RIG_EIO
         m = self.app.model
@@ -466,21 +474,29 @@ class DigitalModes:
             target = getattr(link, "_freq_sent", None)
         if target is None:
             target = int(m.frequency(m.rx_vfo))
-        # FIX (2026-12-24): THE FREQUENCY ONLY. A switch out of CW here was a
-        # way round WSJT-X's 20 s stall; the stall was the lock's one-line
-        # answer (see \get_lock_mode), and WSJT-X now sets USB itself.
+        # FIX (2026-12-24): a switch out of CW here was a way round WSJT-X's 20 s
+        # stall (the lock's one-line answer, see \get_lock_mode) and was taken
+        # out, on the belief that WSJT-X then set USB itself. It does only on a
+        # band change (2026-12-30) -- see usb_on_connect.
         if int(target) != hz:
             link.tune_to(hz)
+        if client not in self._usb_checked:
+            self._usb_checked.add(client)
+            if self.usb_on_connect and self._leave_for_usb("connected", "connected"):
+                link.set_mode_everywhere("USB")
         return RIG_OK
 
-    def _leave_cw(self, what):
+    def _leave_for_usb(self, what, why="keyed"):
         """
-        True if the radio is in CW (and so must go to USB): says so on the
-        console and in the app's note. The caller sends the mode change.
+        True if the radio is in a mode other than USB (and so must go to USB):
+        says so on the console and in the app's note. The caller sends the
+        mode change. FIX (2026-12-30): LSB too, not only CW -- FT8 keyed in LSB
+        goes out on the wrong side of the dial. `why` is "keyed" or
+        "connected", for the note's wording.
         """
         m = self.app.model
         mode = m.mode_of(getattr(m, "tx_vfo", m.rx_vfo))
-        if not str(mode).startswith("CW"):
+        if str(mode) == "USB":
             return False
         # FIX (2026-12-24): ONCE PER SWITCH. The radio reports USB a moment
         # after it is asked; a request meanwhile found CW again and said so
@@ -493,7 +509,7 @@ class DigitalModes:
                      f"USB -- switching the radio to USB")
         note = getattr(self.app, "digital_mode_note", None)
         if note:
-            self.app.after(0, lambda: note(mode))
+            self.app.after(0, lambda: note(mode, why))
         return True
 
     def get_mode(self):
@@ -523,7 +539,9 @@ class DigitalModes:
         done what WSJT-X did (Mark).
         """
         asked = getattr(self, "_program_mode", None)
-        return (asked is not None and not str(asked[0]).startswith("CW")
+        # FIX (2026-12-30): asked for USB -- the PTT check now switches out of
+        # any other mode, LSB included, so only USB is "on its way".
+        return (asked is not None and str(asked[0]) == "USB"
                 and time.monotonic() - asked[1] < USB_SWITCH_QUIET_S)
 
     def get_ptt(self):
@@ -558,9 +576,9 @@ class DigitalModes:
         # carrying out the last), and the operator is told why.
         # A mode the program has just asked for is on its way: the PTT still
         # waits for it, but nothing is switched or announced.
-        in_cw = str(m.mode_of(getattr(m, "tx_vfo", m.rx_vfo))).startswith("CW")
-        settling = not self._ptt_on and in_cw and self._program_left_cw()
-        to_usb = not self._ptt_on and not settling and self._leave_cw("keyed PTT")
+        not_usb = str(m.mode_of(getattr(m, "tx_vfo", m.rx_vfo))) != "USB"
+        settling = not self._ptt_on and not_usb and self._program_left_cw()
+        to_usb = not self._ptt_on and not settling and self._leave_for_usb("keyed PTT")
         if to_usb:
             self.app.connection.set_mode_everywhere("USB")
         console.debug("rig", f"[rigctl] PTT on at {m.tx_dial_hz()} Hz")

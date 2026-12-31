@@ -56,6 +56,7 @@ default_config_data = {
     "SDR Quiet On TX": "True",
     "Radio Audio Output": "",
     "Rigctl Server Port": 4533,
+    "Rigctl USB On Connect": "True",
     # 1 to start the SDR program if it is not already running. An SDR that
     # was already running is left running when this application closes; one
     # this application started is closed with it.

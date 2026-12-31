@@ -423,6 +423,19 @@ class ConfigurationManager:
         self.saveConfig()
         self._notify_observers("Rigctl Server Switch", on)
 
+    def get_Rigctl_USB_On_Connect(self) -> bool:
+        """
+        FIX (2026-12-30): the radio put in USB on a program's first frequency
+        (rigctl_server.DigitalModes.usb_on_connect) -- WSJT-X doesn't set the
+        mode when it starts. On unless turned off.
+        """
+        return str(self.getValueOrDefault("Rigctl USB On Connect")).lower() == "true"
+
+    def set_Rigctl_USB_On_Connect(self, on: bool):
+        self.config_data["Rigctl USB On Connect"] = "True" if on else "False"
+        self.saveConfig()
+        self._notify_observers("Rigctl USB On Connect", on)
+
     def get_Rigctl_Server_Port(self) -> int:
         """FIX (2026-12-18): the rigctld server's port -- 4533 unless changed."""
         return int(self.getValueOrDefault("Rigctl Server Port"))
