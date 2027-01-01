@@ -84,7 +84,7 @@ src = open(os.path.join(folder, "ubitx_cec_desktop.py")).read()
 tree = ast.parse(src)
 cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "UbitxCecDesktop")
 found = {n.name: n for n in cls.body if isinstance(n, ast.FunctionDef)
-         and n.name in ("_calibration_log_start", "_calibration_log_stop")}
+         and n.name in ("_calibration_log_start", "_calibration_log_stop", "_cal_log_title")}
 
 def app():
     home = fresh_home()
@@ -105,7 +105,8 @@ def app():
 
 @case("app: a run opens a log with a header, and closing it gives its path")
 def _():
-    assert set(found) == {"_calibration_log_start", "_calibration_log_stop"}, set(found)
+    assert set(found) == {"_calibration_log_start", "_calibration_log_stop",
+                          "_cal_log_title"}, set(found)
     w = app()
     w._calibration_log_start("master")
     path = w._cal_log_state["log"]
@@ -113,7 +114,8 @@ def _():
     console.debug("rig", "[cal] round 1: carrier 14145579.2 Hz")
     assert w._calibration_log_stop() == path
     text = open(path).read()
-    for want in ("uBITX CEC Desktop 1.0rc2: master calibration", "+v2.00",
+    assert "calibration calibration" not in text, text.splitlines()[0]
+    for want in ("uBITX CEC Desktop 1.0rc2: master calibration, ", "+v2.00",
                  "/dev/cu.usbserial-0001", "SDRoxide", "14145580 USB",
                  "[cal] round 1", "end of the run"):
         assert want in text, (want, text)
@@ -191,5 +193,19 @@ def _():
                               update=lambda: None)
     ns["_to_clipboard"](w, "/Users/mark/.ubitx_cec_desktop/logs/calibration-mc-x.log")
     assert board == ["/Users/mark/.ubitx_cec_desktop/logs/calibration-mc-x.log"], board
+
+@case("FIX (2027-01-01): the headers read \"master calibration\" and \"SSB BFO calibration\"")
+def _():
+    w = app()
+    assert w._cal_log_title("master") == "master calibration"
+    assert w._cal_log_title("bfo") == "SSB BFO calibration"
+
+@case("FIX (2027-01-01): Copy log path under the window's text, not in the row of buttons")
+def _():
+    dialog = next(n for n in cls.body if isinstance(n, ast.FunctionDef)
+                  and n.name == "_calibrate_dialog")
+    text = ast.get_source_segment(src, dialog)
+    assert 'sCTkButtonSecondary(body, text="Copy log path"' in text, "not under the text"
+    assert 'copy_log.pack(anchor="w", pady=(6, 0), after=status)' in text
 
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")

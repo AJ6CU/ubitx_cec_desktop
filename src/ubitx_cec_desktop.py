@@ -7474,6 +7474,12 @@ class UbitxCecDesktop(sCTk):
         except Exception as err:
             console.warn(f"[app] couldn't copy to the clipboard: {err}")
 
+    def _cal_log_title(self, kind):
+        """FIX (2027-01-01): "master calibration" or "SSB BFO calibration" --
+        the header said "master calibration calibration" (Mark)."""
+        name = self.CAL_KINDS[kind]["name"]
+        return name if name.endswith("calibration") else f"{name} calibration"
+
     def _calibration_log_start(self, kind):
         """
         FIX (2026-12-31): A LOG OF EACH CALIBRATION RUN, in
@@ -7488,7 +7494,7 @@ class UbitxCecDesktop(sCTk):
         path = log_path(f"calibration-{'bfo' if kind == 'bfo' else 'mc'}", keep=CAL_LOGS_KEPT)
         m = self.model
         header = [
-            f"uBITX CEC Desktop {gv.APPVERSION}: {self.CAL_KINDS[kind]['name']} calibration, "
+            f"uBITX CEC Desktop {gv.APPVERSION}: {self._cal_log_title(kind)}, "
             f"{time.strftime('%Y-%m-%d %H:%M:%S %Z')}",
             f"firmware {m.firmware or '?'}, radio {getattr(self, 'rig_note', '?')}; "
             f"SDR {gv.config.config_data.get('SDR Software', '?')}",
@@ -7523,7 +7529,7 @@ class UbitxCecDesktop(sCTk):
         win = sCTkToplevel(self)
         self._cal_window = win
         win.title("Calibrate with the SDR")
-        self._over_app(win, 580, 630)       # FIX (2026-12-31): 600 + the log box
+        self._over_app(win, 580, 670)       # FIX (2026-12-31/2027-01-01): + the log box and Copy log path
         body = sCTkFrame(win, fg_color="transparent", border_width=0)
         body.pack(fill="both", expand=True, padx=16, pady=14)
 
@@ -7614,7 +7620,7 @@ class UbitxCecDesktop(sCTk):
                     # a Terminal -- the window's text can't be selected (Mark)
                     state["log_path"] = path
                     copy_log.configure(text="Copy log path")
-                    copy_log.pack(side="left", padx=(0, 8))
+                    copy_log.pack(anchor="w", pady=(6, 0), after=status)
                 except Exception:
                     pass
 
@@ -7725,7 +7731,10 @@ class UbitxCecDesktop(sCTk):
                                    command=put_back)
         cw_copy = sCTkButtonSecondary(buttons, text="Copy to the CW BFO", width=160,
                                       command=copy_to_cw)
-        copy_log = sCTkButtonSecondary(buttons, text="Copy log path", width=120,
+        # FIX (2027-01-01): UNDER THE WINDOW'S TEXT, not in the row of buttons:
+        # after an SSB BFO the row holds Put the old value back and Copy to the
+        # CW BFO too, and a third pushed it out of the window (Mark).
+        copy_log = sCTkButtonSecondary(body, text="Copy log path", width=120,
                                        command=copy_log_path)
         win.protocol("WM_DELETE_WINDOW", close)
         # FIX (2026-12-26): IN FRONT. With "Keep on top" the main window is
