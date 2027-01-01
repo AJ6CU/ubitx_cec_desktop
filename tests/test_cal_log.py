@@ -175,4 +175,21 @@ def _():
     assert sum(n.startswith("calibration-mc-") for n in names) == 5, names
     assert sum(n.startswith("calibration-bfo-") for n in names) == 1, names
 
+@case("FIX (2027-01-01): Copy log path puts the full path on the clipboard")
+def _():
+    dialog = next(n for n in cls.body if isinstance(n, ast.FunctionDef)
+                  and n.name == "_calibrate_dialog")
+    text = ast.get_source_segment(src, dialog)
+    assert '"Copy log path"' in text and "command=copy_log_path" in text, "no button"
+    assert "self._to_clipboard(path)" in text, "not copied"
+    assert 'state["log_path"] = path' in text
+    node = next(n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == "_to_clipboard")
+    ns = {"console": console}
+    exec(textwrap.dedent(ast.get_source_segment(src, node)), ns)
+    board = []
+    w = types.SimpleNamespace(clipboard_clear=board.clear, clipboard_append=board.append,
+                              update=lambda: None)
+    ns["_to_clipboard"](w, "/Users/mark/.ubitx_cec_desktop/logs/calibration-mc-x.log")
+    assert board == ["/Users/mark/.ubitx_cec_desktop/logs/calibration-mc-x.log"], board
+
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")

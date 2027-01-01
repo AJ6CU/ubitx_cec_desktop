@@ -7465,6 +7465,15 @@ class UbitxCecDesktop(sCTk):
                 "power. Each measurement keys the radio for up to about a minute."),
     }
 
+    def _to_clipboard(self, text):
+        """FIX (2027-01-01): text onto the clipboard, kept after the app quits."""
+        try:
+            self.clipboard_clear()
+            self.clipboard_append(text)
+            self.update()               # Tk hands it to the system clipboard now
+        except Exception as err:
+            console.warn(f"[app] couldn't copy to the clipboard: {err}")
+
     def _calibration_log_start(self, kind):
         """
         FIX (2026-12-31): A LOG OF EACH CALIBRATION RUN, in
@@ -7580,6 +7589,7 @@ class UbitxCecDesktop(sCTk):
                 device_note.pack_forget()
             undo.pack_forget()
             cw_copy.pack_forget()
+            copy_log.pack_forget()
             say("")
 
         def say(text):
@@ -7600,8 +7610,22 @@ class UbitxCecDesktop(sCTk):
                     status.configure(text=(text + "\n\n" if text else "") +
                                      f"Log saved: {os.path.basename(path)}\n"
                                      f"in {shown_path(os.path.dirname(path))}")
+                    # FIX (2027-01-01): the full path, to paste into a report or
+                    # a Terminal -- the window's text can't be selected (Mark)
+                    state["log_path"] = path
+                    copy_log.configure(text="Copy log path")
+                    copy_log.pack(side="left", padx=(0, 8))
                 except Exception:
                     pass
+
+        def copy_log_path():
+            path = state.get("log_path")
+            if not path:
+                return
+            self._to_clipboard(path)
+            copy_log.configure(text="Copied")
+            win.after(1500, lambda: copy_log.winfo_exists()
+                      and copy_log.configure(text="Copy log path"))
 
         def running(on):
             # FIX (2026-12-31): each run logged to a file of its own (Mark)
@@ -7616,6 +7640,7 @@ class UbitxCecDesktop(sCTk):
                 kind_picker.configure(state="disabled" if on else "normal")
                 undo.pack_forget()
                 cw_copy.pack_forget()
+                copy_log.pack_forget()
             except Exception:
                 pass
 
@@ -7700,6 +7725,8 @@ class UbitxCecDesktop(sCTk):
                                    command=put_back)
         cw_copy = sCTkButtonSecondary(buttons, text="Copy to the CW BFO", width=160,
                                       command=copy_to_cw)
+        copy_log = sCTkButtonSecondary(buttons, text="Copy log path", width=120,
+                                       command=copy_log_path)
         win.protocol("WM_DELETE_WINDOW", close)
         # FIX (2026-12-26): IN FRONT. With "Keep on top" the main window is
         # topmost, and the window opened behind it (Mark) -- as the USB note did.
