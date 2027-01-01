@@ -64,6 +64,13 @@ class Sim:
             return []
         a = self.tone_hz
         base = self.tone_db + (self.tone_lvl + 26.0) + self._gain_db()
+        # FIX (2027-01-01): the audio chain's own low-end roll-off (the sound
+        # card and the mic amplifier's coupling), before the filter -- the V6 at
+        # the station: 300 Hz 4 dB down, 500 Hz 2.5, 700 Hz 1, flat from 900
+        hp = getattr(self, "audio_hp", None)
+        if hp:
+            corner, db_per_hz = hp
+            base -= max(0.0, (corner - a) * db_per_hz)
         return [(a, base + self._filter_db(self.bfo + self.sign * a)),
                 (-a, base + self._filter_db(self.bfo - self.sign * a))]
     def tone_level(self, db): self.tone_lvl = db
@@ -461,15 +468,13 @@ def _():
     assert s.writes and s.writes[0] == 11_056_500, s.writes
     assert r["ok"], r
 
-@case("one edge seen in round 1 (Mark, 2026-12-28): the middle placed from a typical width, no overshoot")
+@case("one edge seen in round 1 (Mark, 2026-12-28): FIX (2027-01-01) the width measured over two rounds, then centred")
 def _():
     assert C, "no BFOCalibration"
     s = Sim(center0=850, width=2450)                # 850 Hz middle: low edge below 200 Hz
     r = s.run(C.BFOCalibration(s, s.bfo))
-    assert r["ok"], r
-    s2 = Sim(center0=850, width=2450)
-    s2.bfo = s.writes[0]
-    assert abs(s2.audio_middle() - 1500) <= 100, (s.writes, s2.audio_middle())
+    assert r["ok"] and r["rounds"] <= 3, (r["rounds"], s.writes)
+    assert abs(s.audio_middle() - 1500) <= C.BFO_GOOD_HZ, (s.writes, s.audio_middle())
 
 @case("BFO_GOOD_HZ: a middle 35 Hz off is left alone (inside the 100 Hz tones' resolution)")
 def _():
@@ -540,12 +545,32 @@ def _():
     finally:
         C.BFO_TONES = tones
 
-@case("the lowest tone right on the edge (the station, 2026-12-29): centred without a check round")
+@case("the lowest tone right on the edge (the station, 2026-12-29): FIX (2027-01-01) the edge looked for, centred in three rounds")
 def _():
     assert C, "no BFOCalibration"
     s = Sim(bfo=11_056_500, center0=905, width=2350, skirt=0.05)
     r = s.run(C.BFOCalibration(s, s.bfo))
-    assert r["ok"] and r["rounds"] == 2 and len(s.writes) == 1, (r["rounds"], s.writes)
+    assert r["ok"] and r["rounds"] <= 3, (r["rounds"], s.writes)
     assert abs(s.audio_middle() - 1500) <= C.BFO_GOOD_HZ, s.audio_middle()
+
+@case("FIX (2027-01-01): the V6 at the station -- a 2850 Hz filter, the low edge out of the tones and the audio rolling off: not moved on a guessed width")
+def _():
+    assert C, "no BFOCalibration"
+    tones = C.BFO_TONES
+    C.BFO_TONES = tuple(range(300, 3501, 100))     # the 200 Hz one left out for the carrier
+    try:
+        # centred already (80-2930 Hz): the low edge is below the tones, and the
+        # audio's own roll-off makes the 300 Hz tone look like it's on it
+        s = Sim(bfo=11_055_783, center0=1505, width=2850, skirt=0.05)
+        s.audio_hp = (900, 0.0067)
+        r = s.run(C.BFOCalibration(s, s.bfo))
+        assert r["ok"], r
+        assert abs(s.audio_middle() - 1500) <= C.BFO_GOOD_HZ, (s.writes, s.audio_middle())
+        # and the width it used was measured (6 dB points, past the nominal
+        # 2850 on these skirts), not the typical 2500
+        assert r.get("width_hz", 0) >= 2850, r.get("width_hz")
+        assert any("width from the edges of two rounds" in t for t in s.debug_log), s.debug_log
+    finally:
+        C.BFO_TONES = tones
 
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")

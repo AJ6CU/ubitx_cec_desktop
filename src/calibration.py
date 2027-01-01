@@ -843,6 +843,7 @@ BFO_EDGE_DB = 6
 BFO_SLOPE = -1.0                # the middle moves down as the BFO goes up (until measured)
 BFO_MAX_STEP_HZ = 2000          # never moved further than this in one round
 BFO_EDGE_MARGIN_HZ = 300        # one edge out of reach: the other brought this far inside the tones
+BFO_LOOK_WIDTH_HZ = 3200        # FIX (2027-01-01): the widest filter looked for when an edge is hidden
 BFO_MAX_CHANGE_HZ = 3000        # never further than this from where it started
 BFO_LIMITS = (11_048_000, 12_010_000)    # uBITX_Link.STORED_LIMITS["ssb_bfo"]
 # FIX (2026-12-27): THE FIRMWARE'S OWN LIMITS. KD8CEC checks the SSB BFO at
@@ -1015,6 +1016,7 @@ class BFOCalibration(MasterCalibration):
         self.offset = None          # SDR tuned -> middle of its USB passband
         self.history = []           # (BFO, low edge, high edge) per round, None where not seen
         self.width = None           # the passband's width, once a round has seen both edges
+        self._edges = {}            # FIX (2027-01-01): each edge seen, where it'd be at the starting BFO
         self.limits = bfo_limits(self.cal)
 
     def cancel(self):
@@ -1503,6 +1505,44 @@ class BFOCalibration(MasterCalibration):
         self.history.append((self.cal, low, high))
         estimated = False
         if (low is None) != (high is None) and self.width is None:
+            # FIX (2027-01-01): ONE EDGE HIDDEN AND NO WIDTH MEASURED: MEASURE IT,
+            # from two rounds if need be, before centring. On the V6 at the station
+            # (a 2850 Hz filter) the low edge was below the lowest tone, the audio's
+            # own roll-off made the 300 Hz tone look like it was on it, and the
+            # middle was placed from the typical 2500 Hz: the BFO moved 100 Hz from
+            # a value an earlier run had set from a measured width.
+            #
+            # Each edge seen is kept where it would be at the starting BFO; once a
+            # low and a high have both been seen, in any rounds, their distance is
+            # the width. Until then the passband is moved so the hidden edge comes
+            # into view -- far enough for a filter up to BFO_LOOK_WIDTH_HZ wide,
+            # even if that pushes the seen edge out: it has been kept.
+            k = self._slope()
+            seen_is_high = low is None
+            here = high if seen_is_high else low
+            self._edges["high" if seen_is_high else "low"] = here - k * (self.cal - self.start_cal)
+            other = self._edges.get("low" if seen_is_high else "high")
+            if other is not None:
+                self.width = abs(self._edges["high"] - self._edges["low"])
+                self._debug(f"round {self.rounds}: the width from the edges of two rounds, "
+                            f"{self.width:.0f} Hz")
+            else:
+                look = ((BFO_TONES[0] + BFO_EDGE_MARGIN_HZ) - (high - BFO_LOOK_WIDTH_HZ)
+                        if seen_is_high else
+                        (BFO_TONES[-1] - BFO_EDGE_MARGIN_HZ) - (low + BFO_LOOK_WIDTH_HZ))
+                look = int(max(-BFO_MAX_STEP_HZ, min(BFO_MAX_STEP_HZ, look)))
+                if abs(look) >= 100 and self.rounds < BFO_MAX_ROUNDS:
+                    self._debug(f"round {self.rounds}: the {'low' if seen_is_high else 'high'} "
+                                f"edge beyond the tones, no width measured yet: the middle "
+                                f"moved {look:+d} Hz to bring it into view")
+                    self._step(look)
+                    return
+        elif low is not None and high is not None:
+            # both seen: kept too, for a later round that sees only one
+            k = self._slope()
+            self._edges["low"] = low - k * (self.cal - self.start_cal)
+            self._edges["high"] = high - k * (self.cal - self.start_cal)
+        if (low is None) != (high is None) and self.width is None:
             # FIX (2026-12-29): ONE EDGE, NO WIDTH YET: the other edge estimated from
             # a typical width -- but never inside the tones the passband was seen
             # to reach. At the station round 2 had its high edge at 2800 Hz and the
@@ -1595,6 +1635,10 @@ class BFOCalibration(MasterCalibration):
             self._finish(error is not None, None if error is not None else
                          "an edge of the passband stayed beyond the tones")
             return
+        self._step(want)
+
+    def _step(self, want):
+        """The BFO moved so the passband's middle moves `want` Hz, then the next round."""
         step = max(-BFO_MAX_STEP_HZ, min(BFO_MAX_STEP_HZ, want / self._slope()))
         new = int(round(self.cal + step))
         lo_lim, hi_lim = self.limits
