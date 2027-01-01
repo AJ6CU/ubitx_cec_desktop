@@ -128,14 +128,16 @@ C = consts(APP, ["CAL_READ_WAIT_MS", "CAL_WRITE_WAIT_MS", "CAL_RESTART_WAIT_MS",
 APP_NAMES = ("_calibration_problem", "_write_calibration", "_calibration_read",
              "_calibration_text", "_bfo_text", "_calibration_bfo_first", "_calibration_other_board",
              "_write_calibration_stored", "_write_calibration_live", "_calibration_store_live",
-             "_cal_words")
+             "_cal_words", "_cal_hz")
 
 def app(**model):
     import calibration as calibration_module
     ns = dict(C, console=quiet, SIGNAL="signal", calibration=calibration_module)
     fns = lift(APP, "UbitxCecDesktop", APP_NAMES, ns)
-    W = type("W", (), {k: v for k, v in fns.items() if k not in ("_calibration_text", "_bfo_text")})
+    W = type("W", (), {k: v for k, v in fns.items()
+                       if k not in ("_calibration_text", "_bfo_text", "_cal_hz")})
     W._calibration_text = staticmethod(fns["_calibration_text"])
+    W._cal_hz = staticmethod(fns["_cal_hz"])
     W._bfo_text = staticmethod(fns["_bfo_text"])
     ns["UbitxCecDesktop"] = W
     w = W()
@@ -632,5 +634,14 @@ def _():
     assert "if its firmware needs it" in w._cal_words(msg)
     src = open(APP).read()
     assert src.count("self._cal_words(") >= 4 and "app._cal_words(text)" in src
+
+@case("FIX (2027-01-01): an error under 10 Hz to 0.1 Hz -- no more \"-0 Hz\"")
+def _():
+    t = app()._calibration_text
+    base = {"kind": "master", "ok": True, "old_cal": -54694, "new_cal": -54694,
+            "dial_hz": 14146950}
+    assert "was -0.3 Hz from the dial" in t(dict(base, errors=[-0.2637])), t(dict(base, errors=[-0.2637]))
+    assert "was 0 Hz from the dial" in t(dict(base, errors=[0.02]))
+    assert "was -460 Hz from the dial" in t(dict(base, errors=[-460.4]))
 
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")

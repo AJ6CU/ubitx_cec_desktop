@@ -7318,6 +7318,15 @@ class UbitxCecDesktop(sCTk):
         dialog["result"](result)
 
     @staticmethod
+    def _cal_hz(hz):
+        """
+        FIX (2027-01-01): an error in Hz as the window says it -- to 0.1 Hz
+        under 10 Hz, whole hertz above. -0.3 was shown as "-0" (Mark).
+        """
+        text = f"{hz:+.1f}" if abs(hz) < 10 else f"{hz:+.0f}"
+        return "0" if text in ("+0.0", "-0.0") else text
+
+    @staticmethod
     def _calibration_text(result):
         """What the window says at the end."""
         if result.get("kind") == "bfo":
@@ -7332,7 +7341,7 @@ class UbitxCecDesktop(sCTk):
                          f"Run the SSB BFO calibration next.")
         if errors and dial:
             first = errors[0]
-            lines.append(f"The carrier was {first:+.0f} Hz from the dial at "
+            lines.append(f"The carrier was {UbitxCecDesktop._cal_hz(first)} Hz from the dial at "
                          f"{dial / 1e6:.6f} MHz ({first / dial * 1e6:+.2f} ppm).")
         if result.get("ok"):
             if new == old:
@@ -7352,7 +7361,7 @@ class UbitxCecDesktop(sCTk):
                              f"±{result.get('spread_hz', 0):.1f} Hz; {saved}. "
                              f"Master calibration {old} → {new}, saved in the radio.")
             else:
-                lines.append(f"Now {errors[-1]:+.0f} Hz. Master calibration {old} → {new}, "
+                lines.append(f"Now {UbitxCecDesktop._cal_hz(errors[-1])} Hz. Master calibration {old} → {new}, "
                              f"saved in the radio.")
             if result.get("unchecked"):
                 # FIX (2026-12-29): see calibration._check_gone
@@ -7457,7 +7466,9 @@ class UbitxCecDesktop(sCTk):
         failed calibration can be looked at without running it again with
         special parameters.
         """
-        path = log_path("calibration", keep=CAL_LOGS_KEPT)
+        # FIX (2027-01-01): the kind in the name, five kept of each (Mark):
+        # calibration-mc-...log, calibration-bfo-...log
+        path = log_path(f"calibration-{'bfo' if kind == 'bfo' else 'mc'}", keep=CAL_LOGS_KEPT)
         m = self.model
         header = [
             f"uBITX CEC Desktop {gv.APPVERSION}: {self.CAL_KINDS[kind]['name']} calibration, "

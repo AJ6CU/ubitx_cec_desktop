@@ -160,4 +160,19 @@ def _():
     assert "if on and log_on.get():" in text, "a run logged whatever the box says"
     assert "Log saved: {os.path.basename(path)}" in text and "os.path.dirname(path)" in text
 
+@case("FIX (2027-01-01): the kind in the name, five kept of each")
+def _():
+    w = app()
+    for kind in ("master", "bfo", "master"):
+        w._calibration_log_start(kind); w._calibration_log_stop()
+        time.sleep(1.05)
+    names = sorted(os.listdir(os.path.join(app_paths.CONFIG_DIR, "logs")))
+    assert [n.split("-")[1] for n in names] == ["bfo", "mc", "mc"], names
+    for i in range(5):
+        w._calibration_log_start("master"); w._calibration_log_stop()
+        time.sleep(1.05)
+    names = os.listdir(os.path.join(app_paths.CONFIG_DIR, "logs"))
+    assert sum(n.startswith("calibration-mc-") for n in names) == 5, names
+    assert sum(n.startswith("calibration-bfo-") for n in names) == 1, names
+
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")
