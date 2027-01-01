@@ -3468,6 +3468,16 @@ class UbitxCecDesktop(sCTk):
         except Exception as err:
             console.warn(f"[app] audio note height not reserved: {err}")
 
+        # FIX (2027-01-01): TWO COLUMNS -- ATT and IFS on the left, the radio's
+        # knob step on the right. Stacked, the knob step made the RX page (the
+        # tallest) taller, and the window's minimum size with it (Mark).
+        columns = sCTkFrame(wrap, fg_color="transparent", border_width=0)
+        columns.pack(anchor="w", fill="x")
+        left = sCTkFrame(columns, fg_color="transparent", border_width=0)
+        left.pack(side="left", anchor="n")
+        right = sCTkFrame(columns, fg_color="transparent", border_width=0)
+        right.pack(side="left", anchor="n", padx=(24, 0))
+
         # FIX (2026-11-10): ATT AND IFS WORK (Mark) -- the rig's own front end,
         # so live only while listening through the rig, with a rig to send to
         # and not locked. A switch and a slider each; the slider is sent once
@@ -3476,20 +3486,20 @@ class UbitxCecDesktop(sCTk):
         for key, label, lo, hi, step in (
                 ("att", "ATT", 0, ubitx_link.ATT_MAX, ubitx_link.ATT_STEP),
                 ("ifs", "IFS", ubitx_link.IFS_MIN, ubitx_link.IFS_MAX, ubitx_link.IFS_STEP)):
-            line = sCTkFrame(wrap, fg_color="transparent", border_width=0)
+            line = sCTkFrame(left, fg_color="transparent", border_width=0)
             line.pack(anchor="w", pady=3)
             sw = sCTkSwitch(line, text=label, width=70,
                             command=lambda _v=None, k=key: self._front_end_switched(k))
             sw.pack(side="left")
             slider = sCTkSlider(line, from_=lo, to=hi,
-                                number_of_steps=(hi - lo) // step, width=260,
+                                number_of_steps=(hi - lo) // step, width=180,
                                 command=lambda v, k=key: self._front_end_moved(k, v))
             slider.pack(side="left", padx=(8, 0))
             value = sCTkLabelSecondary(line, text=" ", width=80)
             value.pack(side="left", padx=(8, 0))
             self._front_end[key] = {"switch": sw, "slider": slider, "value": value,
                                     "held_until": 0.0, "after": None}
-        self.front_end_note = sCTkLabelTertiary(wrap, text=" ", wraplength=640,
+        self.front_end_note = sCTkLabelTertiary(left, text=" ", wraplength=340,
                                                 justify="left")
         self.front_end_note.pack(anchor="w", pady=(4, 0))
         self._front_end_shown = None
@@ -3500,29 +3510,27 @@ class UbitxCecDesktop(sCTk):
         # operator's to choose: one of the radio's own five presets. It is the
         # RADIO's knob only -- the app's dial steps by the digit chosen on the
         # frequency display, as before.
-        line = sCTkFrame(wrap, fg_color="transparent", border_width=0)
-        line.pack(anchor="w", pady=(16, 0))
-        sCTkLabelSecondary(line, text="Radio knob step").pack(side="left", padx=(0, 14))
-        self.knob_step_picker = sCTkSegmentedButton(
-            line, values=self._knob_step_labels(self.model.tuning_presets),
-            command=self._knob_step_picked,
-            width=440, height=32, dynamic_resizing=False)
-        self.knob_step_picker.pack(side="left")
-        self.knob_step_picker.configure(state="disabled")
+        line = sCTkFrame(right, fg_color="transparent", border_width=0)
+        line.pack(anchor="w", fill="x", pady=(3, 0))
+        sCTkLabelSecondary(line, text="Radio knob step").pack(side="left")
         # FIX (2026-12-30): the sizes edited here and written into the radio
         # (Mark: "strange to send them off to the Settings Editor").
         self.knob_steps_edit = sCTkButtonSecondary(
             line, text="Edit steps…", width=100, command=self._open_knob_steps)
-        self.knob_steps_edit.pack(side="left", padx=(10, 0))
+        self.knob_steps_edit.pack(side="right")
         self.knob_steps_edit.configure(state="disabled")
+        self.knob_step_picker = sCTkSegmentedButton(
+            right, values=self._knob_step_labels(self.model.tuning_presets),
+            command=self._knob_step_picked,
+            width=300, height=30, dynamic_resizing=False)
+        self.knob_step_picker.pack(anchor="w", pady=(6, 0))
+        self.knob_step_picker.configure(state="disabled")
         sCTkLabelTertiary(
-            wrap,
-            text="How far one click of the radio's own knob moves. The app sends "
-                 "it again whenever the radio restarts. The five sizes are kept "
-                 "in the radio: Edit steps… changes them. The app's dial is "
-                 "separate: it steps by the digit you pick on the frequency "
-                 "display.",
-            wraplength=640, justify="left").pack(anchor="w", pady=(4, 0))
+            right,
+            text="One click of the radio's own knob, sent again whenever the "
+                 "radio restarts. The app's dial steps by the digit you pick "
+                 "on the frequency display.",
+            wraplength=300, justify="left").pack(anchor="w", pady=(4, 0))
         self._knob_step_shown = None
         self._knob_step_held_until = 0.0
 
