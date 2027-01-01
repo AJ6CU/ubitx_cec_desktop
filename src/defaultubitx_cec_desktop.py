@@ -60,6 +60,8 @@ default_config_data = {
     # FIX (2026-12-30): the radio's knob step, 1 to 5 -- the RX tab's
     # "Radio knob step", sent after every boot. 1 is the finest.
     "Rig Tuning Preset": "1",
+    # FIX (2026-12-31): a log file of each calibration run (the window's box).
+    "Calibration Log": "True",
     # 1 to start the SDR program if it is not already running. An SDR that
     # was already running is left running when this application closes; one
     # this application started is closed with it.

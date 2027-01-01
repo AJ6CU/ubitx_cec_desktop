@@ -16,6 +16,7 @@ files in this folder are merged over them.
 """
 import console
 import os
+import time
 
 CONFIG_DIR = os.path.join(os.path.expanduser("~"), ".ubitx_cec_desktop")
 
@@ -35,6 +36,37 @@ def config_path(name):
         except OSError as err:
             console.warn(f"[app] could not make {shown(CONFIG_DIR)}: {err}")
     return os.path.join(CONFIG_DIR, name)
+
+
+LOGS_DIR = "logs"
+
+
+def log_path(kind, keep=5, now=None):
+    """
+    FIX (2026-12-31): a new log file for `kind`, dated in its name --
+    ~/.ubitx_cec_desktop/logs/calibration-2026-12-31-114405.log -- with the
+    oldest of that kind removed so that, with this one, `keep` are left.
+    None if the folder can't be made.
+    """
+    folder = config_path(LOGS_DIR)
+    try:
+        os.makedirs(folder, exist_ok=True)
+    except OSError as err:
+        console.warn(f"[app] could not make {shown(folder)}: {err}")
+        return None
+    stamp = time.strftime("%Y-%m-%d-%H%M%S", time.localtime(now))
+    name = f"{kind}-{stamp}.log"
+    try:
+        old = sorted(f for f in os.listdir(folder)
+                     if f.startswith(kind + "-") and f.endswith(".log") and f != name)
+    except OSError:
+        old = []
+    for f in old[:max(0, len(old) - (keep - 1))]:
+        try:
+            os.remove(os.path.join(folder, f))
+        except OSError as err:
+            console.warn(f"[app] could not remove the old log {f}: {err}")
+    return os.path.join(folder, name)
 
 
 def shown(path):

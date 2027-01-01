@@ -436,6 +436,15 @@ class ConfigurationManager:
         self.saveConfig()
         self._notify_observers("Rigctl USB On Connect", on)
 
+    def get_Calibration_Log(self) -> bool:
+        """FIX (2026-12-31): a log file of each calibration run. On unless turned off."""
+        return str(self.getValueOrDefault("Calibration Log")).lower() == "true"
+
+    def set_Calibration_Log(self, on: bool):
+        self.config_data["Calibration Log"] = "True" if on else "False"
+        self.saveConfig()
+        self._notify_observers("Calibration Log", on)
+
     def get_Rig_Tuning_Preset(self) -> int:
         """
         FIX (2026-12-30): the radio's knob step chosen on the RX tab, 1 to 5

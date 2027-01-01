@@ -77,7 +77,7 @@ from scanner import Scanner
 from rigctl_server import DigitalModes     # FIX (2026-12-18)
 import sdr_programs
 import sdr_controls
-from app_paths import config_path, shown as shown_path
+from app_paths import config_path, log_path, shown as shown_path
 from sdr_programs import profile_for, choices as sdr_choices, MUTE, SIGNAL
 from ubitx_link import uBITX_Link, MCU_COMMAND_HEADROOM, MCU_COMMAND_HEADROOM_MAX
 import ubitx_link            # FIX (2026-11-06): its adjustable timings
@@ -168,6 +168,8 @@ CAL_RESTART_WAIT_MS = 20000
 CAL_POLL_MS = 200
 CAL_LIVE_WAIT_MS = 1500     # FIX (2026-12-29): a live calibration command's acknowledgement
 CAL_MODE_SETTLE_MS = 600
+CAL_LOGS_KEPT = 5            # FIX (2026-12-31): a log of each run, the last 5 kept
+CAL_LOG_CLOSE_MS = 300      # after the last words of a run, so they're in its log
 
 # One row of a Setup group, and the controls in it. Fixed so the rows keep
 # the same pitch whatever kind of control they hold.
@@ -7446,6 +7448,41 @@ class UbitxCecDesktop(sCTk):
                 "power. Each measurement keys the radio for up to about a minute."),
     }
 
+    def _calibration_log_start(self, kind):
+        """
+        FIX (2026-12-31): A LOG OF EACH CALIBRATION RUN, in
+        ~/.ubitx_cec_desktop/logs, dated in its name, the last CAL_LOGS_KEPT
+        kept (Mark). Everything the run says -- the SDR's readings, the rig's
+        answers, the window's words -- whatever --debug was given, so a
+        failed calibration can be looked at without running it again with
+        special parameters.
+        """
+        path = log_path("calibration", keep=CAL_LOGS_KEPT)
+        m = self.model
+        header = [
+            f"uBITX CEC Desktop {gv.APPVERSION}: {self.CAL_KINDS[kind]['name']} calibration, "
+            f"{time.strftime('%Y-%m-%d %H:%M:%S %Z')}",
+            f"firmware {m.firmware or '?'}, radio {getattr(self, 'rig_note', '?')}; "
+            f"SDR {gv.config.config_data.get('SDR Software', '?')}",
+            f"dial {m.frequency(m.rx_vfo)} {m.mode_of(m.rx_vfo)}, "
+            f"split {'on' if m.split else 'off'}, RIT {'on' if m.rit else 'off'}",
+            "",
+        ]
+        if path and console.capture_start(path, header):
+            state = getattr(self, "_cal_log_state", None)
+            if state is not None:
+                state["log"] = path
+            self._cal_log_path = path
+
+    def _calibration_log_stop(self):
+        """Closes this run's log; its path, or None if there was none."""
+        path = getattr(self, "_cal_log_path", None)
+        self._cal_log_path = None
+        if path:
+            console.note("[log] end of the run")
+            console.capture_stop()
+        return path
+
     def _calibrate_dialog(self):
         """The window for the calibration with the SDR. One at a time."""
         old = getattr(self, "_cal_window", None)
@@ -7458,7 +7495,7 @@ class UbitxCecDesktop(sCTk):
         win = sCTkToplevel(self)
         self._cal_window = win
         win.title("Calibrate with the SDR")
-        self._over_app(win, 580, 600)
+        self._over_app(win, 580, 630)       # FIX (2026-12-31): 600 + the log box
         body = sCTkFrame(win, fg_color="transparent", border_width=0)
         body.pack(fill="both", expand=True, padx=16, pady=14)
 
@@ -7497,6 +7534,13 @@ class UbitxCecDesktop(sCTk):
         line.pack(anchor="w", pady=(12, 0))
         box = sCTkCheckBox(line, text="A dummy load is connected", variable=confirmed)
         box.pack(side="left")
+        # FIX (2026-12-31): a log of each run, on unless turned off (Mark)
+        log_on = tk.BooleanVar(value=gv.config.get_Calibration_Log())
+        log_line = sCTkFrame(body, fg_color="transparent", border_width=0)
+        log_line.pack(anchor="w", pady=(6, 0))
+        log_box = sCTkCheckBox(log_line, text="Save a log file of each run", variable=log_on,
+                               command=lambda: gv.config.set_Calibration_Log(log_on.get()))
+        log_box.pack(side="left")
         status = sCTkLabelTertiary(body, text="", wraplength=540, justify="left")
         status.pack(anchor="w", pady=(10, 0))
         buttons = sCTkFrame(body, fg_color="transparent", border_width=0)
@@ -7520,15 +7564,36 @@ class UbitxCecDesktop(sCTk):
             say("")
 
         def say(text):
+            if text:
+                console.note(f"[window] {text}")
             try:
                 status.configure(text=text)
             except Exception:
                 pass
 
+        def log_done():
+            """The run's log closed, and where it is added to what the window says."""
+            path = self._calibration_log_stop()
+            state["log"] = None
+            if path:
+                try:
+                    text = status.cget("text")
+                    status.configure(text=(text + "\n\n" if text else "") +
+                                     f"Log saved: {os.path.basename(path)}\n"
+                                     f"in {shown_path(os.path.dirname(path))}")
+                except Exception:
+                    pass
+
         def running(on):
+            # FIX (2026-12-31): each run logged to a file of its own (Mark)
+            if on and log_on.get():
+                self._calibration_log_start(state["kind"])
+            elif not on and state.get("log"):
+                self.after(CAL_LOG_CLOSE_MS, log_done)
             try:
                 start.configure(text="Stop" if on else "Start")
                 box.configure(state="disabled" if on else "normal")
+                log_box.configure(state="disabled" if on else "normal")
                 kind_picker.configure(state="disabled" if on else "normal")
                 undo.pack_forget()
                 cw_copy.pack_forget()
@@ -7578,6 +7643,8 @@ class UbitxCecDesktop(sCTk):
             self._calibration_read(got, "cw_bfo")
 
         dialog = {"status": say, "running": running, "result": result}
+        state["log"] = None
+        self._cal_log_state = state
 
         def start_or_stop():
             if getattr(self, "_calibration", None) is not None:

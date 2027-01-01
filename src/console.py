@@ -35,6 +35,7 @@ UBITX_RIG_TIMING=1 is "timing".
 """
 import os
 import sys
+import threading
 import time
 
 TOPICS = ("rig", "sdr", "trace", "timing", "app", "rigctl")
@@ -79,11 +80,72 @@ def debug(topic, *args, **kwargs):
     """A line of detail -- printed only when its topic is asked for."""
     if topic in ON:
         print(*args, **kwargs)
+    if _capture is not None and (topic in CAPTURED or topic in ON):
+        _captured(args, kwargs)
 
 
 def warn(*args, **kwargs):
     """A warning -- always printed."""
     print(*args, **kwargs)
+    if _capture is not None:
+        _captured(args, kwargs)
+
+
+# FIX (2026-12-31): A CAPTURE TO A FILE, whatever was asked for on the command
+# line (Mark: an operator whose calibration fails shouldn't need special
+# parameters to show what happened). While one is open, the warnings and the
+# detail of these topics go into it, each line timed; "trace" (every SDR
+# command) and "timing" only if they are being printed anyway.
+CAPTURED = ("rig", "sdr", "app", "rigctl")
+_capture = None
+_capture_lock = threading.Lock()
+
+
+def _captured(args, kwargs):
+    text = kwargs.get("sep", " ").join(str(a) for a in args)
+    stamp = time.strftime("%H:%M:%S") + f".{int(time.time() * 1000) % 1000:03d}"
+    with _capture_lock:
+        if _capture is None:
+            return
+        try:
+            for line in text.splitlines() or [""]:
+                _capture.write(f"{stamp}  {line}\n")
+            _capture.flush()
+        except (OSError, ValueError):
+            pass
+
+
+def capture_start(path, header=()):
+    """Opens a capture file (closing any other). False if it can't be made."""
+    global _capture
+    capture_stop()
+    try:
+        f = open(path, "w", encoding="utf-8")
+    except OSError as err:
+        warn(f"[app] no log file {path}: {err}")
+        return False
+    with _capture_lock:
+        _capture = f
+    for line in header:
+        note(line)
+    return True
+
+
+def note(*args):
+    """A line for the capture file only -- nothing printed."""
+    if _capture is not None:
+        _captured(args, {})
+
+
+def capture_stop():
+    global _capture
+    with _capture_lock:
+        f, _capture = _capture, None
+    if f is not None:
+        try:
+            f.close()
+        except OSError:
+            pass
 
 
 # A warning that can come in a flood -- the rig sending messages that can't
