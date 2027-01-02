@@ -13,8 +13,7 @@ tree = ast.parse(src)
 link_cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "uBITX_Link")
 HANDLERS = ("cr_UX_RIT_Toggle", "cv_UX_VFO_Toggle", "cs_UX_SPLIT_Toggle", "_extract_value")
 METHODS = ("_leave_rit", "_rit_cleared_by_switch", "_maybe_restore_rit", "_step_rit_restore",
-           "toggle_rit_for_operator", "_start_virtual_rit", "_end_virtual_rit",
-           "_virtual_rit_vfo_changed", "_decide_rit_off", "_rit_split_changed",
+           "toggle_rit_for_operator",
            "exchange_vfos", "_exchange_after_rit_off", "_exchange_now", "_exchange_step",
            # FIX (2026-12-01): the split hold the VFO handler has called since
            # the split work; without them the split cases stopped on a
@@ -49,22 +48,17 @@ class Rig:
         else:
             self.m.split = bool(v)
     split = False
-    def toggle_split(self):                   # menuSplitOnOff
-        if self.split:
-            self.split = False
-        else:
-            self.split = True
-            self.rit = False                  # ritOn = 0, no retune
-            self.cr(0)                        # reported first...
-        self.cs(1 if self.split else 0)       # ...then split
-    def key(self):                            # startTx
-        if self.rit:
-            return self.rit_tx
+    def toggle_split(self):                   # menuSplitOnOff -- FIX (2027-01-01): RIT left on
+        self.split = not self.split
+        self.cs(1 if self.split else 0)
+    def key(self):                            # startTx -- FIX (2027-01-01): split first, RIT or not
         if self.split:
             self.vfo = "b" if self.vfo == "a" else "a"; self.cv(0 if self.vfo == "a" else 1)
             hz = self.f[self.vfo]
             self.vfo = "b" if self.vfo == "a" else "a"; self.cv(0 if self.vfo == "a" else 1)
             return hz
+        if self.rit:
+            return self.rit_tx
         return self.f[self.vfo]
     def toggle_rit(self):
         self.rit = not self.rit
@@ -86,7 +80,7 @@ def setup():
     m = radio_model.RadioModel()
     timers = []
     link = types.SimpleNamespace(_model=m, _rit_saved={}, _rit_restore=None, _tx_write_state=None,
-                                 _freq_sent=None, _rit_switch_to=None, _rit_off_pending=None,
+                                 _freq_sent=None, _rit_switch_to=None, _split_hold=None,
                                  _exchange_carry=None, _exchange_rit_off=False, **consts)
     link.root = types.SimpleNamespace(after=lambda ms, f: timers.append(f))
     reader = types.SimpleNamespace(_model=m, _radio_link=link)
@@ -184,43 +178,52 @@ def press_rit(link, rig):
     else:
         rig.toggle_rit()
 
-@case("split: RIT on the receive VFO is the app's -- transmit stays on B")
+@case("FIX (2027-01-01) split: RIT is the firmware's -- on in the radio, transmit stays on B")
 def _():
-    assert "toggle_rit_for_operator" in mf, "no RIT kept by the app"
     m, rig, link, run = setup()
     rig.toggle_split(); run()
     press_rit(link, rig); rig.tune(7074300)
-    assert m.rit and m.rit_offset == 300 and not rig.rit, (m.rit, m.rit_offset, rig.rit)
+    assert m.rit and m.rit_offset == 300 and rig.rit, (m.rit, m.rit_offset, rig.rit)
     assert rig.key() == 14074000, "split ignored on transmit"
+    run()
     press_rit(link, rig); run()
     assert not m.rit and rig.f["a"] == 7074000, (m.rit, rig.f["a"])
 
-@case("split: the transmit swap does not disturb the app's RIT")
+@case("split: the transmit swap does not disturb RIT")
 def _():
-    assert "toggle_rit_for_operator" in mf, "no RIT kept by the app"
     m, rig, link, run = setup()
     rig.toggle_split(); run(); press_rit(link, rig); rig.tune(7074300)
     rig.key(); run()
-    assert m.rit and m.rit_vfo == "a" and m.rit_offset == 300, (m.rit, m.rit_vfo, m.rit_offset)
+    assert m.rit and m.rit_vfo == "a" and m.rit_offset == 300 and rig.rit, (m.rit, m.rit_vfo, m.rit_offset)
+    assert link._rit_switch_to is None, link._rit_switch_to
 
-@case("split ON with the firmware's RIT on: it carries on as the app's, receive unchanged")
+@case("FIX (2027-01-01) split ON with RIT on: RIT stays on, receive unchanged, transmit on B")
 def _():
-    assert "toggle_rit_for_operator" in mf, "no RIT kept by the app"
     m, rig, link, run = setup()
     rig.toggle_rit(); rig.tune(7074300)
     rig.toggle_split(); run()
-    assert m.split and m.rit and m.rit_virtual and m.rit_offset == 300, (m.rit, m.rit_offset)
+    assert m.split and m.rit and rig.rit and m.rit_offset == 300, (m.rit, rig.rit, m.rit_offset)
     assert rig.f["a"] == 7074300, "receive moved"
     assert rig.key() == 14074000
 
-@case("split OFF with the app's RIT: it becomes the firmware's real RIT")
+@case("FIX (2027-01-01) split OFF with RIT on: RIT stays on, transmit back on its base")
 def _():
-    assert "toggle_rit_for_operator" in mf, "no RIT kept by the app"
     m, rig, link, run = setup()
     rig.toggle_split(); run(); press_rit(link, rig); rig.tune(7074300)
     rig.toggle_split(); run()
-    assert not m.split and m.rit and not m.rit_virtual and rig.rit, (m.rit, rig.rit)
-    assert rig.rit_tx == 7074000 and m.rit_offset == 300, (rig.rit_tx, m.rit_offset)
+    assert not m.split and m.rit and rig.rit, (m.rit, rig.rit)
+    assert rig.key() == 7074000 and m.rit_offset == 300, (rig.rit_tx, m.rit_offset)
+
+@case("FIX (2027-01-01) A/B in split with RIT on A: B keeps its own frequency, A's RIT comes back")
+def _():
+    m, rig, link, run = setup()
+    rig.toggle_split(); run(); press_rit(link, rig); rig.tune(7074300)
+    rig.toggle_vfo(); run()                              # over to B (the firmware moves B to A's base)
+    assert m.rx_vfo == "b" and not m.rit, (m.rx_vfo, m.rit)
+    assert rig.f["b"] == 14074000, f"the rig left B on {rig.f['b']}"
+    rig.toggle_vfo(); run()
+    assert m.rx_vfo == "a" and m.rit and m.rit_offset == 300 and rig.rit, (m.rx_vfo, m.rit, m.rit_offset)
+    assert rig.key() == 14074000, "split ignored on transmit"
 
 @case("exchange with RIT on: A's RIT goes to B with its contents, B's frequency comes to A")
 def _():
@@ -247,13 +250,13 @@ def _():
     rig.toggle_vfo(); run()
     assert m.rit and m.rit_offset == 300 and rig.rit_tx == 7074000, (m.rit_offset, rig.rit_tx)
 
-@case("exchange with the app's RIT in split: it goes with A's contents, transmit untouched")
+@case("FIX (2027-01-01) exchange with RIT on in split: it goes with A's contents, transmit untouched")
 def _():
     assert "_exchange_now" in mf, "no exchange with RIT"
     m, rig, link, run = setup()
     rig.toggle_split(); run(); press_rit(link, rig); rig.tune(7074300)
     link.exchange_vfos(); run()
     assert rig.f["b"] == 7074300 and rig.f["a"] == 14074000 and not rig.rit, (rig.f, rig.rit)
-    assert getattr(link, "_vrit_saved", {}).get("b") == 7074000, getattr(link, "_vrit_saved", None)
+    assert link._rit_saved.get("b") == (7074000, 7074300), link._rit_saved
 
 print("\n".join(out)); print(f"{sum(o.startswith('PASS') for o in out)} of {len(out)} passed")

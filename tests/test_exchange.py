@@ -33,8 +33,11 @@ def _():
     m = radio_model.RadioModel(); m.set_frequency("a", 7074000); m.set_frequency("b", 14070000)
     m.set_mode("a", "LSB"); m.set_mode("b", "USB")
     done, timers = [], []
-    l = types.SimpleNamespace(_model=m, _rit_saved={"a": (7074000, 7074300)}, _tx_write_state=None,
-                              _vrit_saved={"b": 14069000}, _exchange_carry=None,
+    # FIX (2027-01-01): remembered RITs are all the firmware's kind now (no
+    # app-kept RIT in split), one per VFO, and both go with their contents
+    l = types.SimpleNamespace(_model=m, _rit_saved={"a": (7074000, 7074300),
+                                                    "b": (14069000, 14069200)},
+                              _tx_write_state=None, _exchange_carry=None,
                               _exchange_rit_off=False)
     l._maybe_restore_rit = lambda: done.append(("restore",))
     l.root = types.SimpleNamespace(after=lambda ms, f: timers.append(f))
@@ -52,8 +55,9 @@ def _():
     assert len(done) == 1, "the active VFO written during the borrow"
     l._tx_write_state = None; timers.pop(0)()
     assert done[1:] in ([("mode", "USB"), ("rx", 14070000)], [("mode", "USB"), ("restore",)]), done
-    assert l._rit_saved == {"b": (7074000, 7074300)}, "A's remembered RIT did not go with its contents"
-    assert l._vrit_saved == {"a": 14069000}, "B's split RIT did not go with its contents"
+    assert l._rit_saved.get("b") == (7074000, 7074300), "A's remembered RIT did not go with its contents"
+    assert l._rit_saved.get("a") == (14069000, 14069200) or ("restore",) in done, \
+        "B's remembered RIT did not go with its contents"
 
 class Reply:
     def __init__(self, ok, values=()): self.ok, self.values = ok, list(values)

@@ -149,9 +149,6 @@ class RadioModel:
         # FIX (2026-11-08): the VFO RIT was switched on in -- see
         # uBITX_Link._rit_cleared_by_switch.
         self.rit_vfo = None
-        # FIX (2026-11-08): RIT kept by the APP, not the firmware -- in split
-        # only. See uBITX_Link._start_virtual_rit.
-        self.rit_virtual = False
 
         self.locked = False
         self.muted = False

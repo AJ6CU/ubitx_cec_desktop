@@ -6234,7 +6234,7 @@ class UbitxCecDesktop(sCTk):
         # to the same model, which is how a mode set by one and confirmed by
         # the other ends up arguing with itself.
         {"split": self.connection.Toggle_Split,
-         # FIX (2026-11-08): the app keeps RIT itself in split -- see
+         # The firmware's RIT, in split too (2027-01-01) -- see
          # uBITX_Link.toggle_rit_for_operator.
          "rit": self.connection.toggle_rit_for_operator,
          "locked": self.connection.Toggle_Lock,

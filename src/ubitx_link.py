@@ -158,7 +158,6 @@ MCU_COMMAND_HEADROOM = .04
 MCU_COMMAND_HEADROOM_MAX = .2
 # FIX (2026-11-08): how long a firmware "RIT off" waits to see whether split
 # going on caused it -- the firmware reports cr_ 0 just before cs_ 1.
-SPLIT_RIT_WAIT_MS = 300
 
 # FIX (2026-11-10): KD8CEC's limits for ATT and IFS, as its own menu sets them
 # (ubitx_menu.ino: ATT 0-250 in 5s, IFS -20000..20000 Hz in 50s).
@@ -1413,11 +1412,11 @@ class uBITX_Link:
             # 1 when split goes on, which is a state rather than a
             # notification. The code this replaced flipped its own flag, and
             # would have inverted permanently after a single missed report.
-            was_split = self._model.split
+            # FIX (2027-01-01): RIT AND SPLIT ARE INDEPENDENT. The firmware's
+            # RIT moves only receive and no longer goes off when split goes on
+            # (KD8CEC 1.21 0019-0020 / 2.0 0022-0023), so there is nothing to
+            # hand over either way; the app's own RIT in split is gone.
             self._model.split = str(value).strip() == "1"
-            # FIX (2026-11-08): RIT and split -- see _rit_split_changed.
-            if self._model.split != was_split:
-                self._radio_link._rit_split_changed(self._model.split)
             # if (self.split_Button_On):
             #     self.split_Button_On = False
             #     self.split_Button.configure(style='Button1bRaised.TButton')
@@ -1468,15 +1467,6 @@ class uBITX_Link:
             # anywhere.
             was_on = self._model.rit
             now_on = str(value).strip() == "1"
-            # FIX (2026-11-08): THE APP'S OWN RIT (split) is not the firmware's,
-            # which stays off: its "off" reports say nothing about it. Its "on"
-            # -- RIT pressed on the rig's panel -- ends the app's, which is
-            # replaced by the firmware's without writing anything.
-            if self._model.rit_virtual:
-                if not now_on:
-                    return
-                self._radio_link._end_virtual_rit(write_base=False)
-                was_on = False
             self._model.rit = now_on
             if now_on and not was_on:
                 self._model.rit_base_hz = self._model.frequency(self._model.rx_vfo)
@@ -1494,20 +1484,17 @@ class uBITX_Link:
                 # operator? The firmware clears RIT whenever it switches VFO
                 # (menuVfoToggle calls ritDisable) and reports the switch
                 # first -- so a VFO already changed means the switch did it.
+                # FIX (2027-01-01): the rig's primary VFO, not receive's: in
+                # split an A/B is held (roles frozen) while its cr_ 0 arrives.
                 rit_vfo = self._model.rit_vfo
-                if rit_vfo and self._model.rx_vfo != rit_vfo:
+                if rit_vfo and self._model.active != rit_vfo:
                     self._radio_link._rit_cleared_by_switch(rit_vfo)
                     self._radio_link._maybe_restore_rit()
                 else:
-                    # FIX (2026-11-08): OR BY SPLIT GOING ON. The firmware's
-                    # split clears RIT without retuning, and reports cr_ 0
-                    # BEFORE cs_ 1 -- so this waits a moment to see which it
-                    # was: split -> the app keeps RIT itself (cs_ handler);
-                    # otherwise the operator turned it off.
-                    self._radio_link._rit_off_pending = (rit_vfo, self._model.rit_base_hz)
-                    self._model.rit = True          # until it is decided
-                    self._radio_link.root.after(SPLIT_RIT_WAIT_MS,
-                                                self._radio_link._decide_rit_off)
+                    # FIX (2027-01-01): the operator turned it off -- split no
+                    # longer does (the firmware keeps RIT on across it).
+                    self._radio_link._leave_rit()
+                    self._radio_link._maybe_restore_rit()
 
 
         def vf_UX_ATT_Level(self, buffer):
@@ -1796,20 +1783,17 @@ class uBITX_Link:
                 self._model.set_active(new)
                 self._radio_link._advance_tx_write("cv")
                 return
+            # FIX (2027-01-01): noted BEFORE the split hold -- an A/B in split
+            # with RIT on clears RIT too (menuVfoToggle), and the firmware then
+            # tunes the new VFO to the old RIT base. The transmit swap leaves
+            # RIT on, so no cr_ 0 follows it and this is dropped at its end.
+            if self._model.rit and not self._radio_link._tx_write_state \
+                    and new != self._model.active:
+                self._radio_link._rit_switch_to = (new, self._model.frequency(new))
             # FIX (2026-11-09): in split, held until it is known whether this
             # is the transmit swap -- see SPLIT_TX_GRACE_MS.
             if self._model.split and self._radio_link._split_vfo_hold(new):
                 return
-            if self._model.rit_virtual or (self._model.split and
-                                           getattr(self._radio_link, "_vrit_saved", None)):
-                # FIX (2026-11-08): the app's RIT stays with its VFO -- see
-                # _virtual_rit_vfo_changed. The firmware touches nothing.
-                self._model.set_active(new)
-                self._radio_link._virtual_rit_vfo_changed()
-                return
-            if self._model.rit and not self._radio_link._tx_write_state \
-                    and new != self._model.rx_vfo:
-                self._radio_link._rit_switch_to = (new, self._model.frequency(new))
             self._model.set_active(new)
             # FIX (2026-11-08): back on a VFO that had RIT -- see
             # _maybe_restore_rit. Not during a split borrow, below.
@@ -2195,7 +2179,7 @@ class uBITX_Link:
         self._rit_switch_to = None
         if to is not None:
             new_vfo, its_hz = to
-            if (new_vfo == self._model.rx_vfo and new_vfo not in self._rit_saved
+            if (new_vfo == self._model.active and new_vfo not in self._rit_saved
                     and its_hz and self._model.frequency(new_vfo) != its_hz):
                 console.debug("rig", f"[rig] the switch tuned {new_vfo.upper()} to the old RIT base "
                       f"-- putting it back to {its_hz}")
@@ -2207,8 +2191,8 @@ class uBITX_Link:
         vfo = m.rx_vfo
         if m.rit or self._rit_restore is not None or vfo not in self._rit_saved:
             return                 # still on (its "off" report to come), or busy
-        if m.split:
-            return     # FIX (2026-11-08): kept for when split goes off -- see _rit_split_changed
+        if getattr(self, "_split_hold", None) is not None:
+            return     # FIX (2027-01-01): an A/B in split: after _split_vfo_decide
         if m.transmitting or m.locked:
             self._rit_saved.pop(vfo, None)      # not now: forgotten, not forced
             return
@@ -2257,9 +2241,8 @@ class uBITX_Link:
         has to be sent back to the base -- and the firmware does not do that
         by itself, which left receive stranded wherever it had been tuned.
 
-        Called however RIT ends: from the RIT button, or as a side effect of
-        turning split on, which the firmware reports as cr_ 0 just before
-        cs_ 1.
+        Called when the operator ends RIT, from the RIT button (the radio's
+        or the app's). FIX (2027-01-01): split no longer ends it.
         """
         console.debug("rig", "[rig] leaving RIT -- receive back to the base")
         base = self._model.rit_base_hz
@@ -2820,14 +2803,11 @@ class uBITX_Link:
             # The receive frequency is the RIT's -- base + offset -- and the
             # base: both go with the contents.
             self._exchange_carry = (m.rit_base_hz, m.frequency(m.rit_vfo or act))
-            if m.rit_virtual:
-                self._end_virtual_rit(write_base=False)
-            else:
-                self._exchange_rit_off = True
-                self._exchange_wait_until = monotonic() + EXCHANGE_TIMEOUT_S
-                self.Toggle_RIT()
-                self.root.after(STEP_SETTLE_MS, self._exchange_after_rit_off)
-                return
+            self._exchange_rit_off = True
+            self._exchange_wait_until = monotonic() + EXCHANGE_TIMEOUT_S
+            self.Toggle_RIT()
+            self.root.after(STEP_SETTLE_MS, self._exchange_after_rit_off)
+            return
         self._exchange_now()
 
     def _exchange_after_rit_off(self):
@@ -2858,28 +2838,11 @@ class uBITX_Link:
             self._rit_saved["b"] = a_saved
         if b_saved:
             self._rit_saved["a"] = b_saved
-        # FIX (2026-11-09): and the app's own (split) ones, the same way.
-        vsaved = self.__dict__.setdefault("_vrit_saved", {})
-        va, vb = vsaved.pop("a", None), vsaved.pop("b", None)
-        if va:
-            vsaved["b"] = va
-        if vb:
-            vsaved["a"] = vb
-        # FIX (2026-11-09): IN SPLIT, a RIT remembered as the rig's kind (set
-        # before split went on, on the VFO not receiving) becomes the app's,
-        # so it comes back on the receive VFO now -- not only once split goes
-        # off (Mark, D3b). Split off turns these back into the rig's kind.
-        if m.split:
-            for vfo, (base, _rx) in list(self._rit_saved.items()):
-                vsaved[vfo] = base
-            self._rit_saved.clear()
         # The active VFO's live RIT, taken off above, is remembered for the
-        # VFO its contents go to -- the app's kind in split, the rig's else.
+        # VFO its contents go to (in split too: the firmware's RIT now works
+        # there, 2027-01-01).
         if carry:
-            if m.split:
-                vsaved[oth] = carry[0]
-            else:
-                self._rit_saved[oth] = carry
+            self._rit_saved[oth] = carry
         self._begin_borrowed_write(mine[0], mode=mine[1])
         self._exchange = (theirs, monotonic() + EXCHANGE_TIMEOUT_S)
         self.root.after(STEP_SETTLE_MS, self._exchange_step)
@@ -2901,29 +2864,10 @@ class uBITX_Link:
         # FIX (2026-11-09): the contents that arrived may bring a RIT. The
         # rig's kind: its restore puts the VFO at base, RIT on, receive back --
         # so no separate write. The app's kind: written, then started.
-        if act in self._rit_saved and not m.split:
+        if act in self._rit_saved:
             self._maybe_restore_rit()
             return
         self._request_frequency(hz)
-        vsaved = self.__dict__.setdefault("_vrit_saved", {})
-        if m.split and act in vsaved:
-            # FIX (2026-11-09): started once the rig reports the new frequency.
-            # Started at once, its offset came from the OLD one, and Brown was
-            # sent RIT -1700 for a moment before -200 (Mark).
-            self._exchange_rit_when_tuned(act, hz, vsaved.pop(act),
-                                          monotonic() + EXCHANGE_TIMEOUT_S)
-
-    def _exchange_rit_when_tuned(self, vfo, hz, base, until):
-        """The app's RIT for an exchange, once its VFO holds hz (or time's up)."""
-        m = self._model
-        if m.frequency(vfo) != hz and monotonic() < until:
-            self.root.after(STEP_SETTLE_MS, lambda: self._exchange_rit_when_tuned(
-                vfo, hz, base, until))
-            return
-        if m.split and m.rx_vfo == vfo and not m.rit:
-            self._start_virtual_rit(base)
-        else:
-            self.__dict__.setdefault("_vrit_saved", {})[vfo] = base
 
     def _begin_tx_write(self, vfo_hz):
         """Transmit's entry to the borrow. Carries no mode change."""
@@ -3381,66 +3325,16 @@ class uBITX_Link:
         command = [self.toRadioCommandDict["TS_CMD_SPLIT"], 0, 0, 0, 0]
         self.sendCommandToMCU(bytes(command))
 
-    # ------------------------------------------------------------------
-    # FIX (2026-11-08): THE APP'S OWN RIT, IN SPLIT (Mark)
-    # ------------------------------------------------------------------
-    # The firmware's RIT and its split do not mix: with RIT on, startTx sends
-    # on the RIT base and never reaches the split swap -- split is silently
-    # ignored on transmit. But in split the receive VFO's frequency is never
-    # used to transmit, so RIT there needs no help at the moment of keying:
-    # the app keeps it. The base is remembered, the receive VFO really tunes
-    # to base + offset, transmit stays on the other VFO; off, the base is
-    # written back. Out of split it becomes the firmware's real RIT, since
-    # transmit goes on the receive VFO again.
     def toggle_rit_for_operator(self):
-        """RIT on or off as the operator means it -- the app's in split."""
-        m = self._model
-        if m.rit_virtual:
-            self._end_virtual_rit(write_base=True)
-        elif m.split and not m.rit:
-            self._start_virtual_rit()
-        else:
-            self.Toggle_RIT()
-
-    def _start_virtual_rit(self, base=None):
-        m = self._model
-        m.rit_base_hz = base or m.frequency(m.rx_vfo)
-        m.rit_vfo = m.rx_vfo
-        m.rit_virtual = True
-        m.rit = True
-        console.debug("rig", f"[rig] RIT in split, kept by the app -- base {m.rit_base_hz}")
-        m.changed()
-
-    def _end_virtual_rit(self, write_base):
-        m = self._model
-        base, vfo = m.rit_base_hz, m.rit_vfo
-        m.rit_virtual = False
-        m.rit = False
-        m.rit_base_hz = 0
-        m.rit_vfo = None
-        if write_base and base and vfo == m.rx_vfo and m.frequency(vfo) != base:
-            console.debug("rig", f"[rig] RIT off -- receive back to the base {base}")
-            self._request_frequency(base)
-        m.changed()
-
-    def _virtual_rit_vfo_changed(self):
         """
-        The receive VFO changed with the app's RIT on: the firmware's swap to
-        transmit in split, or A/B. The RIT stays with its VFO -- remembered
-        while away, back on its return (nothing to write: the firmware moved
-        no frequency).
+        RIT on or off, from the app's button or the SDR. FIX (2027-01-01): the
+        firmware's own RIT, in split too. The app kept RIT itself in split
+        (2026-11-08) because the firmware then transmitted on the RIT base and
+        ignored split; the firmware now moves only receive with RIT
+        (KD8CEC 1.21 0019 / 2.0 0022), so its RIT is used everywhere, and the
+        radio's displays show it.
         """
-        m = self._model
-        saved = self.__dict__.setdefault("_vrit_saved", {})
-        if m.rit_vfo and m.rx_vfo != m.rit_vfo:
-            saved[m.rit_vfo] = m.rit_base_hz
-            m.rit = False
-            m.rit_virtual = False
-            m.rit_base_hz = 0
-            m.rit_vfo = None
-        if not m.rit and m.split and m.rx_vfo in saved:
-            self._start_virtual_rit(saved.pop(m.rx_vfo))
-        m.changed()
+        self.Toggle_RIT()
 
     def _split_vfo_hold(self, new):
         """
@@ -3469,6 +3363,7 @@ class uBITX_Link:
         if new == hold["from"]:
             # Back where it was: the transmit swap ending, or A/B undone.
             self._split_hold = None
+            self._rit_switch_to = None      # FIX (2027-01-01): see cv_UX_VFO_Toggle
             m._frozen_active = None
             m.set_active(new)
             m.changed()
@@ -3488,64 +3383,9 @@ class uBITX_Link:
             return
         self._split_hold = None
         m._frozen_active = None
-        if m.rit_virtual or self.__dict__.get("_vrit_saved"):
-            self._virtual_rit_vfo_changed()
-        m.changed()
-
-    def _decide_rit_off(self):
-        """The firmware's RIT went off without a VFO switch, and no split came."""
-        pending = getattr(self, "_rit_off_pending", None)
-        self._rit_off_pending = None
-        if pending is None:
-            return
-        self._model.rit = False
-        self._leave_rit()
+        # FIX (2027-01-01): an A/B in split: its RIT back, as outside split
         self._maybe_restore_rit()
-        # FIX (2026-11-10): SAID, not left to a frequency report. This runs
-        # from a timer, after the report's own notification has gone; with
-        # receive already on the base (RIT +0) no frequency report follows
-        # either, so the view kept showing RIT on at +0 (Mark, A2) and each
-        # press of RIT looked like it did nothing.
-        self._model.changed()
-
-    def _rit_split_changed(self, split_on):
-        """
-        Split ON: the firmware's RIT, just cleared by it (cr_ 0 came first),
-        becomes the app's -- same base, receive left where it is.
-        Split OFF: the app's RIT becomes the firmware's real RIT (transmit is
-        on the receive VFO again, so only the firmware can move it in time):
-        the VFO to the base, RIT on, receive back -- as after a VFO switch.
-        """
-        m = self._model
-        if split_on:
-            # FIX (2026-11-10): THE OTHER VFO'S REMEMBERED RIT becomes the
-            # app's kind too, so A/B in split brings it back at once (Mark,
-            # D5: B showed 7.095.800 with no RIT until split went off). Split
-            # off turns it back into the rig's kind, below. The transmit swap
-            # does not show it: that cv is held (SPLIT_TX_GRACE_MS).
-            vsaved = self.__dict__.setdefault("_vrit_saved", {})
-            for vfo, (base, _rx) in list(self._rit_saved.items()):
-                vsaved[vfo] = base
-            self._rit_saved.clear()
-        pending = getattr(self, "_rit_off_pending", None)
-        if split_on and pending is not None:
-            self._rit_off_pending = None
-            vfo, base = pending
-            m.rit = False
-            if base and vfo == m.rx_vfo:
-                self._start_virtual_rit(base)
-            return
-        if not split_on:
-            saved = self.__dict__.setdefault("_vrit_saved", {})
-            if m.rit_virtual:
-                base, vfo = m.rit_base_hz, m.rit_vfo
-                self._end_virtual_rit(write_base=False)
-                if base and vfo:
-                    self._rit_saved[vfo] = (base, m.frequency(vfo))
-            for vfo, base in list(saved.items()):          # the other VFO's
-                self._rit_saved[vfo] = (base, m.frequency(vfo))
-            saved.clear()
-            self._maybe_restore_rit()
+        m.changed()
 
     def Toggle_RIT(self):
         console.debug("rig", "[rig] toggling RIT")    # FIX: was "turning on RIT" -- it toggles

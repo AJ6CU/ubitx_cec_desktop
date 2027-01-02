@@ -1284,9 +1284,9 @@ then restart the computer.</li>
 <ul>
   <li>RIT off drops the offset, and RIT on always starts at +0.</li>
   <li>Each VFO keeps its own RIT. Switch away and back, and it returns.</li>
-  <li>In split, RIT works on the receive VFO; uBITX CEC Desktop keeps it there itself, because the firmware ignores split on transmit while its own RIT is on. Turning split off hands the RIT back to the radio.</li>
-  <!-- FIX (2026-11-19): what this means -- RIT tunes the VFO itself (Mark) -->
-  <li>In split, RIT tunes the receive VFO itself. So if that VFO later transmits, after <span class="ui">A⇄B</span> for example, it transmits where you were listening, RIT offset included.</li>
+  <!-- FIX (2027-01-01): the firmware's RIT in split too -->
+  <li>RIT moves only what you hear, never where you transmit. In split it works on the receive VFO, and the radio still transmits on the other VFO. Turning split on or off leaves RIT as it is. The radio's own status display (LCD or TFT) shows RIT and its offset, in split too.</li>
+  <li><span class="ui">A⇄B</span> with RIT on moves the frequency you were listening on, RIT offset included, to the other VFO, and that VFO's RIT comes back when you switch to it.</li>
 </ul>
 
 <h3>Status</h3>

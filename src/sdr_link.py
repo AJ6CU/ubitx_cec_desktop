@@ -813,7 +813,7 @@ class SDR_Link:
             # base (uBITX_Link._leave_rit): RIT off first, and only once the
             # rig has said so, the new frequency -- see _qsy_waiting.
             self._qsy = (hz, monotonic(), False)
-            self._rig.toggle_rit_for_operator()   # FIX (2026-11-08): the app's own in split
+            self._rig.toggle_rit_for_operator()   # the firmware's RIT, in split too (2027-01-01)
             return
         # FIX (2026-12-15): noted, so the rig's late report of it is known --
         # see ASKED_WINDOW_SECONDS. Exactly what follow() compares:
@@ -1070,7 +1070,7 @@ class SDR_Link:
         self._rit_asked = (offset, monotonic(), want_on)
         self._rit_rx_asked = None
         if want_on != expected_on:
-            self._rig.toggle_rit_for_operator()   # FIX (2026-11-08): the app's own in split
+            self._rig.toggle_rit_for_operator()   # the firmware's RIT, in split too (2027-01-01)
         elif want_on and m.rit and m.rit_base_hz:
             self._ask_rig_rx(m.rit_base_hz + offset)
 
