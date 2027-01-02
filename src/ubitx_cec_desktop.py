@@ -1039,7 +1039,7 @@ class RolePanel(sCTkFrame):
             # other window cannot disagree about it.
             self.note.configure(text=radio.role_note("rx", shown_hz=self._target))
         else:
-            self.note.configure(text=f"step {self._readable_step()}")
+            self.note.configure(text=f"dial step {self._readable_step()}")
 
         # FIX (2026-12-16): OUT OF BAND (RC3 item 4, Mark). Any of what
         # transmit puts on the air outside every amateur band -- a CWU carrier
@@ -1061,7 +1061,7 @@ class RolePanel(sCTkFrame):
                 # step in SSB -- see the branches above.
                 mode = radio.mode_of(radio.tx_vfo)
                 base = (radio.cw_offset_note(mode) if mode.startswith("CW")
-                        else f"step {self._readable_step()}")
+                        else f"dial step {self._readable_step()}")
                 self.note.configure(text=f"{base}  ·  {extra}")
             elif extra:
                 self.note.configure(text=f"{self.note.cget('text')}  ·  {extra}")
@@ -1084,7 +1084,11 @@ class RolePanel(sCTkFrame):
                 self.note.configure(text=f"OUT OF BAND  ·  {self.note.cget('text')}")
 
     def _readable_step(self):
+        """FIX (2027-01-01): the app's dial step, 10 Hz to 1 MHz -- "1 MHz", not
+        "1000 kHz" (Mark); "dial step" in the note, not the radio's knob step."""
         hz = self.display.step()
+        if hz >= 1_000_000:
+            return f"{hz // 1_000_000} MHz"
         return f"{hz // 1000} kHz" if hz >= 1000 else f"{hz} Hz"
 
 
