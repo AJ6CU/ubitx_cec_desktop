@@ -63,6 +63,8 @@ Confirmed at the station 2026-12-17: read, write, restart, lock refusing at 14.3
 
 ## After RC3 (noted)
 - Maybe (Mark, 2026-12-28): measure the receive passband (a steady signal into the radio, the dial stepped, the sound card's input recorded) and set IF shift from it. Little use with an SDR as the receiver; noted only.
+- **The radio restarting by itself (seen 2027-01-01, Nano 1.21 on the V6, once, mid key-down).** The app took the start-up burst as ordinary reports: the radio came back on its own knob step (preset 4) and with RIT off, and the app still showed RIT on. An unasked-for start-up burst (the version report arriving mid-session) should be handled like the app's own restart: the knob step sent again, RIT, split, lock and the rest put to their start-up states, the VFOs put back. (The reset itself didn't repeat in the next ten key-downs: probably a supply dip or RF on that setup.)
+- **To check: the 20 x 4 status LCD's new lines on 1.21 (firmware 1.21 0018, 2027-01-01).** Line 1 with the RIT offset ("RIT +120"), line 4 with the knob step ("STEP 10 Hz") and TX OFF (TX inhibit, or the TX lock with the transmit VFO out of band). Built for the Nano but not yet seen on a real LCD: the Nano V6 test setup has none. Check when the Nano is next on the V4 with the 20 x 4 (USE_LCD_STATUS, LCD_STATUS_2004; board 4). The same code runs the Pico's TFT, where it works.
 - CHIRP import straight into the radio's 20 memory slots (today: import as a set, then copy).
 - SDR++ Frequency Manager and Gqrx bookmark formats.
 - Possibly: "my bands" in the app (a subset the band box and warnings follow, on top of the radio's ≥5-band table) — Mark asked how to use only 20 and 40.
