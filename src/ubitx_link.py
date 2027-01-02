@@ -3097,6 +3097,16 @@ class uBITX_Link:
             self._freq_follow_timer = self.root.after(
                 STEP_SETTLE_MS, self._send_frequency_intent)
             return
+        # FIX (2027-01-01): ALREADY THERE, NOTHING SENT. The rig reports only a
+        # frequency that changes, so a write of the one it has was never
+        # answered: retried twice and given up, warnings and all (Mark, an
+        # A<->B with RIT on: the RIT going off had already put A on B's old
+        # frequency).
+        m = self._model
+        if self._freq_intent == m.frequency(m.active):
+            console.debug("rig", f"[rig] already on {self._freq_intent}: nothing sent")
+            self._freq_intent = None
+            return
         self._freq_sent = self._freq_intent
         self.set_frequency(self._freq_sent)
         self._freq_timer = self.root.after(FREQ_CONFIRM_TIMEOUT_MS,
